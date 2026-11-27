@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Let snapshot-based array transforms reuse the slots of unreferenced temporary inputs created during the same call, while preserving older inputs that may be prior loop results, live bindings, aliases, enclosing roots and in-progress literals; verify genuine exhaustion, diagnostics, unchanged C API output and recovery in strict C99.
 - [x] Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting bounds, allowing composed extrema to reuse temporary slots with 63 live arrays while preserving bindings, enclosing roots, older loop results and C API output on failure.
 - [x] Interpret lowercase `true` and `false` in composed expressions as `1` and `0`; keep short-circuit grammar lazy, reject exact literal spellings as declaration names, preserve integer-only match patterns and longer identifiers, and verify diagnostics, unchanged output and recovery through the C API.
 - [x] Count only array-valued call arguments against the pending array-reference limit so nested scalar calls can use the normal expression-depth budget. Preserve earlier array arguments through remapping, keep real array limits, and verify C API status, output preservation, and recovery.

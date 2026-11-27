@@ -3,6 +3,7 @@
 Select work by user-visible interpreter outcomes in [the product roadmap](../docs/ROADMAP.md), not by the number of checked helper entries. The historical [backlog](missing-features.md) records completed work but is not a mandate to continue balance suffixes. Complete a concrete, testable implementation package when safe; report a blocker rather than manufacture a low-value task.
 
 ## Next recommended tasks
+- Snapshot-based transforms now reclaim temporary inputs created during the call after snapshotting them; PR #640 was refreshed onto current main and its strict-C99 fixture is RED on pinned main and GREEN on the refreshed head. Next reconcile this cleanup with the remaining scalar-reducer and while-condition lifetime packages without dropping older loop results.
 - Reclaim dead `min`/`max` argument arrays after selecting a bound so composed extrema can reuse the last free slot; next keep lexical function capture as the design task and preserve the existing array/function lifetime acceptance cases.
 - The boolean-literal package is implemented on PR #638; after it lands, keep lexical function capture as the next design task and preserve the array/function lifetime acceptance cases.
 - The `let _ = expr;` discard package is implemented on this PR; after it lands, keep lexical function capture as the next design task and preserve the existing array/function lifetime acceptance cases.

@@ -44,6 +44,8 @@ Array results from blocks and named functions survive trailing semicolons and de
 
 Directly indexed array literals can reuse a temporary slot after the element is read. With 63 arrays already live, `[1][0] + [2][0]` returns `3` using the one free slot. Index evaluation still keeps its base live, and an index that needs another array can still hit the 64-slot limit. See the [strict-C99 C API cases](tests/fixtures/rustic_index_slot_reuse_driver.c).
 
+Snapshot-based array transforms such as `reverse`, `sort`, and `take` can reuse a slot occupied by a temporary input created during the same call. With 63 other live arrays, `reverse(sort([3, 7]))[0]` returns `7` instead of reporting `too many bindings`. Bound arrays, enclosing call arguments, and array literals still being built keep their slots; older inputs that may still be a previous `while` body result remain live. A genuinely full store still returns an error without changing C API output. See the [strict-C99 host fixture](tests/fixtures/rustic_array_snapshot_slot_driver.c).
+
 One `match` arm can handle several integer codes: `match 3 { 2 | 3 => 9, _ => 0 }` returns `9`. Closed inclusive ranges are also accepted: `match 3 { 1..=4 => 9, _ => 0 }` returns `9`, including negative and host-`long` boundary endpoints. Reversed bounds report `empty range pattern`, and overlapping literal/range or range/range patterns report `duplicate match pattern`; matching uses interval checks rather than iterating the range. Each alternative in an evaluated match is checked for syntax, host-`long` bounds, overlap and step budget, even after an earlier arm matches. `_` is still a stand-alone default; open-ended ranges, guards and arbitrary pattern expressions are not supported. See the [alternatives host cases](tests/fixtures/rustic_match_alternatives_contract.txt) and [range contract](tests/fixtures/rustic_match_range_contract.txt).
 
 For source arriving as a buffer slice, call `rustic_eval_expression_n(source, length, &result)` with the byte count, excluding any terminator. For example, `rustic_eval_expression_n("42*", 2, &result)` succeeds with `42` and ignores the `*`. The span must contain no NUL bytes. Both C entry points keep the 65,536-byte limit and leave the result unchanged on failure. See the [embedding contract](docs/rustic-language-contract.md#embedding-and-failures) and [C host example](tests/fixtures/rustic_source_span_driver.c).
@@ -142,7 +144,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 614, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 313, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 615, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 314, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -154,7 +156,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 614 |
+| Completed backlog items | 615 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -163,7 +165,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 313 | 0 | None |
+| P1 | 314 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
