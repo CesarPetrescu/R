@@ -331,7 +331,8 @@ static void remap_binding_array_indices(struct Parser *parser, size_t array_id, 
     }
 }
 
-static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+static void compact_unreferenced_arrays_since(struct Parser *parser, struct Value *value,
+                                               size_t first_reclaimable_id) {
     size_t read_index;
     size_t write_index = 0;
 
@@ -342,7 +343,8 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         int preserve_root = parser_roots_reference_array(parser, array.id);
         int preserve_under_construction = array.under_construction;
 
-        if (preserve_returned || preserve_binding || preserve_root || preserve_under_construction) {
+        if (array.id < first_reclaimable_id || preserve_returned || preserve_binding ||
+            preserve_root || preserve_under_construction) {
             if (preserve_returned) {
                 value->array_index = write_index;
             }
@@ -353,6 +355,10 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         }
     }
     parser->array_count = write_index;
+}
+
+static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+    compact_unreferenced_arrays_since(parser, value, 0);
 }
 
 static void compact_arrays_after_scope_pop(struct Parser *parser, struct Value *value) {
@@ -1082,6 +1088,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
         }
         skip_spaces(parser);
         if (*parser->cursor == '(') {
+            size_t first_argument_array_id = parser->next_array_id;
             parser->cursor++;
             argument_count = 0;
             skip_spaces(parser);
@@ -1752,16 +1759,16 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
 
-                /* The snapshot is sufficient; keep only live array roots while
-                 * the reducer runs, so it can reuse an unbound input's slot. */
-                compact_unreferenced_arrays(parser, NULL);
+                /* The snapshot lets reducers reuse slots allocated by this
+                 * call. Older slots can hold a still-live while-body result. */
+                compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 for (element_index = 0; element_index < source_count; element_index++) {
                     struct Value folded_value = call_binary_function(parser, reducer, accumulator, source_elements[element_index]);
                     if (parser->status != RUSTIC_OK || !value_as_integer(parser, folded_value, &accumulator)) {
                         return integer_value(0);
                     }
                 }
-                compact_unreferenced_arrays(parser, NULL);
+                compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 return parse_index_postfix(parser, integer_value(accumulator));
             }
 

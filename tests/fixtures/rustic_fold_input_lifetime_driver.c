@@ -53,5 +53,21 @@ int main(void) {
                RUSTIC_ERR_EXPECTED_INTEGER, -123)) return 6;
     if (!check(0, "fn bad(acc,x){1/0}; fold([],7,bad)",
                RUSTIC_OK, 7)) return 7;
+    /* The prior body result still owns xs on the false condition recheck,
+     * even though the second argument clears the binding before the reducer. */
+    if (!check(0, "let xs=[3]; let i=0; fn add(a,b){a+b+len([b])}; "
+                  "sum({while fold(xs,{if i {xs=0;0} else {0}},add)-4*i {i=1;xs};})",
+               RUSTIC_OK, 3)) return 8;
+    /* A different, unbound previous result also survives; the reducer can
+     * still allocate after reclaiming its input from the last free slot. */
+    if (!check(62, "let i=0; fn add(a,b){a+b+len([b])}; "
+                   "sum({while fold([1],0,add)-2*i {i=1;[3]};})+a61[0]",
+               RUSTIC_OK, 64)) return 9;
+    if (!check(63, "let i=0; fn add(a,b){a+b+len([b])}; "
+                   "sum({while fold([1],0,add)-2*i {i=1;[3]};})",
+               RUSTIC_ERR_TOO_MANY_BINDINGS, -123)) return 10;
+    if (!check(63, "fn bad(a,b){len([b])+1/0}; fold([4],0,bad)",
+               RUSTIC_ERR_DIVISION_BY_ZERO, -123)) return 11;
+    if (!check(0, "6*7", RUSTIC_OK, 42)) return 12;
     return 0;
 }
