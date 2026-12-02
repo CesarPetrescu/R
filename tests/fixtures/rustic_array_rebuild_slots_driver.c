@@ -48,6 +48,17 @@ int main(void) {
     ok &= check(63, "let alias=a1; set(a1,0,7)[0] + alias[0]", RUSTIC_OK, 8);
     ok &= check(64, "push(a1,7)[1]", RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
     ok &= check(64, "set(a1,0,7)[0]", RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
+    /* A false recheck must not reclaim the previous body result when
+       evaluating a later argument clears its original binding. */
+    ok &= check(62, "let a=[7]; let i=0; "
+                    "sum({while !i || len(push(a,{a=0;1})) == 0 {i=1; a}})",
+                RUSTIC_OK, 7);
+    ok &= check(62, "let a=[7]; let i=0; "
+                    "sum({while !i || len(set(a,0,{a=0;9})) == 0 {i=1; a}})",
+                RUSTIC_OK, 7);
+    ok &= check(63, "let a=[7]; let i=0; "
+                    "sum({while !i || len(push(a,{a=0;1})) == 0 {i=1; a}})",
+                RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
     /* Existing errors precede rebuilding, and each failed call preserves output. */
     ok &= check(63, "set([2],1,7)[0]", RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS, -123);
     ok &= check(63, "push(range(16),7)[0]", RUSTIC_ERR_TOO_MANY_BINDINGS, -123);

@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-11-22
+Last updated: 2026-12-02
 
 ## Repository
 
@@ -15,7 +15,7 @@ Last updated: 2026-11-22
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
-- `push` and `set` copy the input before compacting array slots, so a temporary input can make room for its result even with 63 other live arrays. Bindings, aliases, enclosing arguments and in-progress literals stay live and results still have distinct identities. The strict-C99 C API fixture covers valid compositions, real exhaustion, unchanged output on failures, and fresh-call recovery.
+- `push` and `set` snapshot their source before compacting array slots, so an unreferenced input created during argument evaluation can make room for its result even with 63 other live arrays. An older input remains live through the rebuild even if a later argument rebinds its name: it may still be the last result of a `while` body. The strict-C99 C API fixture covers false rechecks, enclosing roots, real exhaustion, unchanged output on failure and fresh-call recovery. General `while` condition lifetime management remains separate.
 - Lowercase `0o` literals express POSIX-style permission masks (`let mode=0o755; (mode & 0o700) == 0o700` returns `1`) in signed expressions, arrays, functions and evaluated match patterns; the shared radix parser accepts single between-digit underscores, checks host-`long` bounds including `LONG_MIN`, and preserves lazy grammar-only skipped expressions. Missing or invalid first digits report `expected integer`; unmatched suffixes retain surrounding syntax errors. The 19-row executable fixture and portable strict-C99 C API driver cover duplicate cross-base match patterns, unchanged output on overflow, and next-call recovery.
 - Function-value `==`/`!=` compare stable declaration identities rather than code text or reusable slots. Aliases remain equal through inner shadowing, distinct declarations are unequal, expired handles return `undefined identifier` even after slot reuse, and a live left function with an integer/array right operand reports `expected function`. Skipped comparisons stay lazy; ordering is integer-only. The 18-row C-host contract and strict-C99 direct C API fixture cover composition, error precedence, output preservation, recovery and 65 repeated comparisons.
 - Integer-array `==`/`!=` compare length and ordered element values, not handles: `[1, 2] == push([1], 2)` returns `1`, and `[1] != [2]` returns `1`. The left array is snapshotted before right-operand evaluation to withstand allocation/compaction and mutable binding updates. Mixed types report `expected array` when the left operand is an array, otherwise `expected integer`; ordering remains integer-only and a second unparenthesized comparison still reports `expected operator`. The 18-row executable fixture, direct strict-C99 C API driver and 65-iteration cleanup test cover value semantics, laziness, diagnostics, unchanged output on failure and recovery.

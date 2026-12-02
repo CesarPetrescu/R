@@ -1082,6 +1082,8 @@ static struct Value parse_factor_impl(struct Parser *parser) {
         }
         skip_spaces(parser);
         if (*parser->cursor == '(') {
+            const size_t first_argument_array_id = parser->next_array_id;
+
             parser->cursor++;
             argument_count = 0;
             skip_spaces(parser);
@@ -5198,9 +5200,10 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     return integer_value(0);
                 }
 
-                /* Preserve the contents, not an otherwise dead input slot. */
+                /* An older input may also be the previous while body result. */
                 snapshot = *source_array;
-                compact_unreferenced_arrays(parser, NULL);
+                compact_unreferenced_arrays(parser,
+                    snapshot.id < first_argument_array_id ? &arguments[0] : NULL);
                 if (parser->array_count >= RUSTIC_MAX_ARRAYS) {
                     parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                     return integer_value(0);
@@ -5241,7 +5244,8 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 }
 
                 snapshot = *source_array;
-                compact_unreferenced_arrays(parser, NULL);
+                compact_unreferenced_arrays(parser,
+                    snapshot.id < first_argument_array_id ? &arguments[0] : NULL);
                 if (parser->array_count >= RUSTIC_MAX_ARRAYS) {
                     parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                     return integer_value(0);
