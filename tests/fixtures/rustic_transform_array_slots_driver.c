@@ -55,6 +55,27 @@ int main(void) {
                RUSTIC_ERR_TOO_MANY_BINDINGS, -123)) return 7;
     if (!check(63, "fn invalid(x){x/0}; sum(map([4],invalid))",
                RUSTIC_ERR_DIVISION_BY_ZERO, -123)) return 8;
-    if (!check(0, "fn inc(x){x+1}; sum(map([6],inc))", RUSTIC_OK, 7)) return 9;
+    /* The input predates the call and is also the previous while body result.
+       Evaluating the callback argument clears its binding before compaction. */
+    if (!check(62, "let xs=[7]; let i=0; fn cb(x){x+len([x])}; "
+                   "sum({while !i || len(map(xs,{xs=0;cb})) == 0 {i=1;xs}})+a61[0]",
+               RUSTIC_OK, 68)) return 9;
+    if (!check(62, "let xs=[7]; let i=0; fn cb(x){x==7}; "
+                   "sum({while !i || len(filter(xs,{xs=0;cb})) == 0 {i=1;xs}})",
+               RUSTIC_OK, 7)) return 10;
+    if (!check(62, "let xs=[7]; let i=0; fn cb(j,x){j+x+len([x])}; "
+                   "sum({while !i || len(map_indexed(xs,{xs=0;cb})) == 0 {i=1;xs}})",
+               RUSTIC_OK, 7)) return 11;
+    if (!check(62, "let xs=[7]; let i=0; fn cb(j,x){j==0 && x==7}; "
+                   "sum({while !i || len(filter_indexed(xs,{xs=0;cb})) == 0 {i=1;xs}})",
+               RUSTIC_OK, 7)) return 12;
+    /* Without a spare slot, retaining the prior body value causes real exhaustion. */
+    if (!check(63, "let xs=[7]; let i=0; fn cb(x){x}; "
+                   "sum({while !i || len(map(xs,{xs=0;cb})) == 0 {i=1;xs}})",
+               RUSTIC_ERR_TOO_MANY_BINDINGS, -123)) return 13;
+    if (!check(63, "let xs=[7]; let i=0; fn cb(x){x+len([x])}; "
+                   "sum({while !i || len(map(xs,{xs=0;cb})) == 0 {i=1;xs}})",
+               RUSTIC_ERR_TOO_MANY_BINDINGS, -123)) return 14;
+    if (!check(0, "fn inc(x){x+1}; sum(map([6],inc))", RUSTIC_OK, 7)) return 15;
     return 0;
 }
