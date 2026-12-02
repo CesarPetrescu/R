@@ -74,6 +74,7 @@ struct Parser {
     struct ArrayValue arrays[RUSTIC_MAX_ARRAYS];
     size_t array_count;
     size_t next_array_id;
+    size_t while_condition_array_floor;
     size_t steps_remaining;
     size_t expression_depth;
     size_t loop_depth;
@@ -331,7 +332,8 @@ static void remap_binding_array_indices(struct Parser *parser, size_t array_id, 
     }
 }
 
-static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+static void compact_unreferenced_arrays_since(struct Parser *parser, struct Value *value,
+                                               size_t first_reclaimable_id) {
     size_t read_index;
     size_t write_index = 0;
 
@@ -342,7 +344,8 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         int preserve_root = parser_roots_reference_array(parser, array.id);
         int preserve_under_construction = array.under_construction;
 
-        if (preserve_returned || preserve_binding || preserve_root || preserve_under_construction) {
+        if (array.id < first_reclaimable_id || preserve_returned || preserve_binding ||
+            preserve_root || preserve_under_construction) {
             if (preserve_returned) {
                 value->array_index = write_index;
             }
@@ -353,6 +356,10 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         }
     }
     parser->array_count = write_index;
+}
+
+static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+    compact_unreferenced_arrays_since(parser, value, 0);
 }
 
 static void compact_arrays_after_scope_pop(struct Parser *parser, struct Value *value) {
@@ -716,6 +723,7 @@ static struct Value parse_while_statement(struct Parser *parser) {
     long condition;
     struct Value condition_value;
     size_t condition_array_count;
+    const size_t enclosing_array_floor = parser->while_condition_array_floor;
     struct Value value = integer_value(0);
 
     parser->cursor += 5;
@@ -723,7 +731,12 @@ static struct Value parse_while_statement(struct Parser *parser) {
     while (parser->status == RUSTIC_OK) {
         parser->cursor = condition_start;
         condition_array_count = parser->array_count;
+        if (value.kind == VALUE_ARRAY) {
+            /* zip_with must not move the prefix containing the saved result. */
+            parser->while_condition_array_floor = parser->next_array_id;
+        }
         condition_value = parse_expression(parser);
+        parser->while_condition_array_floor = enclosing_array_floor;
         if (parser->status != RUSTIC_OK || !value_as_integer(parser, condition_value, &condition)) {
             parser->array_count = condition_array_count;
             return integer_value(0);
@@ -1690,10 +1703,10 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     right_elements[element_index] = right_array->elements[element_index];
                 }
 
-                /* The snapshots outlive any unbound input slots. Release those
-                 * slots before callbacks allocate, keeping actual roots live. */
+                /* The snapshots let callbacks reuse dead slots, but not those
+                 * predating an active recheck of an array-valued loop. */
                 if (result_count > 0) {
-                    compact_unreferenced_arrays(parser, NULL);
+                    compact_unreferenced_arrays_since(parser, NULL, parser->while_condition_array_floor);
                 }
                 for (element_index = 0; element_index < result_count; element_index++) {
                     struct Value combined_value = call_binary_function(parser, zipper, left_elements[element_index], right_elements[element_index]);
@@ -1703,7 +1716,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     result_elements[element_index] = combined;
                 }
 
-                compact_unreferenced_arrays(parser, NULL);
+                compact_unreferenced_arrays_since(parser, NULL, parser->while_condition_array_floor);
                 if (parser->array_count >= RUSTIC_MAX_ARRAYS) {
                     parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                     return integer_value(0);
@@ -6542,6 +6555,7 @@ RusticStatus rustic_eval_expression(const char *source, long *out_value) {
     parser.next_function_id = 1;
     parser.array_count = 0;
     parser.next_array_id = 1;
+    parser.while_condition_array_floor = 0;
     parser.steps_remaining = RUSTIC_MAX_STEPS;
     parser.expression_depth = 0;
     parser.loop_depth = 0;

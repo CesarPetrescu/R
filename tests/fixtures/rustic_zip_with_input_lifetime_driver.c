@@ -35,6 +35,12 @@ static int check_zip(size_t bound_count, const char *program,
 }
 
 int main(void) {
+    const char *older_left = "let a=[3]; let i=0; fn pair(x,y){x+y+len([x])}; "
+                             "sum({while if i {len(zip_with(a,a0,{a=0;pair}))-1} "
+                             "else {1} {i=1;a};})";
+    const char *older_right = "let a=[3]; let i=0; fn pair(x,y){x+y+len([x])}; "
+                              "sum({while if i {len(zip_with(a0,a,{a=0;pair}))-1} "
+                              "else {1} {i=1;a};})";
     int ok = 1;
 
     /* Either temporary input can relinquish the last slot to the callback. */
@@ -70,5 +76,39 @@ int main(void) {
                     RUSTIC_OK, 0);
     ok &= check_zip(0, "fn pair(x,y){x+y}; zip_with([3],[4],pair)[0]",
                     RUSTIC_OK, 7);
+
+    /* A false recheck still needs the previous body result after a later
+     * argument clears its binding. The callback needs one more slot. */
+    ok &= check_zip(62, older_left, RUSTIC_OK, 3);
+    ok &= check_zip(62, older_right, RUSTIC_OK, 3);
+    ok &= check_zip(63, older_left, RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
+    ok &= check_zip(63, older_right, RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
+
+    /* Without a callback allocation, exhaustion must still be detected when
+     * building the result. For an empty input only the final cleanup runs. */
+    ok &= check_zip(63, "let a=[3]; let i=0; fn pair(x,y){x+y}; "
+                        "sum({while if i {len(zip_with(a,a0,{a=0;pair}))-1} "
+                        "else {1} {i=1;a};})", RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
+    ok &= check_zip(63, "let a=[]; let i=0; fn pair(x,y){1/0}; "
+                        "len({while if i {len(zip_with(a,a0,{a=0;pair}))} "
+                        "else {1} {i=1;a};})", RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
+
+    /* The previous body result need not be one of the inputs. */
+    ok &= check_zip(62, "let i=0; fn pair(x,y){x+y+len([x])}; "
+                        "sum({while if i {len(zip_with(a0,[4],pair))-1} "
+                        "else {1} {i=1;[3]};}) + a61[0]", RUSTIC_OK, 64);
+
+    /* Older but consumed temporaries remain reusable outside a condition.
+     * Inside a condition, a temporary created before zip is also reusable. */
+    ok &= check_zip(63, "fn pair(x,y){x+y}; len([4])+sum(zip_with(a0,a1,pair))",
+                    RUSTIC_OK, 2);
+    ok &= check_zip(62, "let i=0; fn pair(x,y){x+y}; "
+                        "sum({while if i {len([4])+len(zip_with(a0,a1,pair))-2} "
+                        "else {1} {i=1;[3]};})", RUSTIC_OK, 3);
+    /* The condition's protection must end before evaluating the loop body. */
+    ok &= check_zip(63, "fn pair(x,y){x+y}; let i=0; "
+                        "sum({while i<2 {if i {sum(zip_with(a0,a1,pair))} else {0}; "
+                        "i=i+1; [3]};})", RUSTIC_OK, 3);
+    ok &= check_zip(0, "6 * 7", RUSTIC_OK, 42);
     return ok ? 0 : 1;
 }
