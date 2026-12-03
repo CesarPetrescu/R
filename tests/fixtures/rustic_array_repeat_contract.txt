@@ -29,3 +29,6 @@ len([1; 2; 3]) => error:expected closing bracket
 1 || [1;] => error:expected integer
 1 || [1; 2,] => error:expected closing bracket
 0 && [1; 0o8] => error:expected integer
+while 1 { len([{break;}]); }; 42 => 42
+while 1 { ([9, {break;}]); }; 42 => 42
+while 1 { len([{break;},]); }; 42 => 42

@@ -44,6 +44,8 @@ int main(void) {
     if (!check(source, RUSTIC_OK, 69)) return 10;
     strcpy(tail, "let full=[0]; len([7; 2])");
     if (!check(source, RUSTIC_ERR_TOO_MANY_BINDINGS, 12345)) return 11;
+    strcpy(tail, "let n=0; while n<4 { len([{n=n+1;continue;}]); }; a62[0]+n");
+    if (!check(source, RUSTIC_OK, 66)) return 14;
     if (!check("6 * 7", RUSTIC_OK, 42)) return 12;
     return 0;
 }

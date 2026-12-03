@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-11-27
+Last updated: 2026-12-03
 
 ## Repository
 
@@ -15,7 +15,7 @@ Last updated: 2026-11-27
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
-- Integer `[value; count]` literals initialize 0–16 elements from a single value evaluation followed by a single runtime count evaluation. The evaluated parser holds the array live through count evaluation and releases an abandoned literal on loop transfer; skipped operands check syntax only. Both parsers preserve list syntax and reject a trailing comma on repeats. The host contract and direct C API driver cover composed programs, capacity, diagnostics, output preservation and recovery.
+- Integer `[value; count]` literals initialize 0–16 elements from a single value evaluation followed by a single runtime count evaluation. The parser reserves the array through count evaluation and releases an abandoned repeat on loop transfer without changing ordinary list delimiter handling in calls and parentheses. Skipped operands check syntax only, and repeats reject a trailing comma. The host contract and direct C API driver cover composed programs, repeated `continue;` at 63 live arrays, diagnostics, output preservation and recovery.
 - Lowercase `0o` literals express POSIX-style permission masks (`let mode=0o755; (mode & 0o700) == 0o700` returns `1`) in signed expressions, arrays, functions and evaluated match patterns; the shared radix parser accepts single between-digit underscores, checks host-`long` bounds including `LONG_MIN`, and preserves lazy grammar-only skipped expressions. Missing or invalid first digits report `expected integer`; unmatched suffixes retain surrounding syntax errors. The 19-row executable fixture and portable strict-C99 C API driver cover duplicate cross-base match patterns, unchanged output on overflow, and next-call recovery.
 - Function-value `==`/`!=` compare stable declaration identities rather than code text or reusable slots. Aliases remain equal through inner shadowing, distinct declarations are unequal, expired handles return `undefined identifier` even after slot reuse, and a live left function with an integer/array right operand reports `expected function`. Skipped comparisons stay lazy; ordering is integer-only. The 18-row C-host contract and strict-C99 direct C API fixture cover composition, error precedence, output preservation, recovery and 65 repeated comparisons.
 - Integer-array `==`/`!=` compare length and ordered element values, not handles: `[1, 2] == push([1], 2)` returns `1`, and `[1] != [2]` returns `1`. The left array is snapshotted before right-operand evaluation to withstand allocation/compaction and mutable binding updates. Mixed types report `expected array` when the left operand is an array, otherwise `expected integer`; ordering remains integer-only and a second unparenthesized comparison still reports `expected operator`. The 18-row executable fixture, direct strict-C99 C API driver and 65-iteration cleanup test cover value semantics, laziness, diagnostics, unchanged output on failure and recovery.

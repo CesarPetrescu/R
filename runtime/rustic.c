@@ -844,6 +844,8 @@ static struct Value parse_array_literal(struct Parser *parser) {
     skip_spaces(parser);
     if (*parser->cursor != ']') {
         while (parser->status == RUSTIC_OK) {
+            int is_repeat;
+
             if (array->element_count >= RUSTIC_MAX_ARRAY_ELEMENTS) {
                 parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                 return integer_value(0);
@@ -854,16 +856,20 @@ static struct Value parse_array_literal(struct Parser *parser) {
                 parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
                 return integer_value(0);
             }
-            if (parser->loop_control != LOOP_CONTROL_NONE) {
-                /* Permit scope exit to reclaim the abandoned literal. */
+            if (parser->status != RUSTIC_OK || !skip_spaces_after_loop_control(parser)) {
+                return integer_value(0);
+            }
+            is_repeat = array->element_count == 0 && *parser->cursor == ';';
+            if (is_repeat && parser->loop_control != LOOP_CONTROL_NONE) {
+                /* Abandon the repeat before checking its seed or evaluating its count.
+                 * Ordinary lists retain their existing delimiter handling. */
                 array->under_construction = 0;
                 return integer_value(0);
             }
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, element_value, &element)) {
+            if (!value_as_integer(parser, element_value, &element)) {
                 return integer_value(0);
             }
-            skip_spaces(parser);
-            if (array->element_count == 0 && *parser->cursor == ';') {
+            if (is_repeat) {
                 struct Value count_value;
                 long count;
 
