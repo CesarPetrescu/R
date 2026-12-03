@@ -74,6 +74,8 @@ struct Parser {
     struct ArrayValue arrays[RUSTIC_MAX_ARRAYS];
     size_t array_count;
     size_t next_array_id;
+    size_t while_condition_array_floor;
+    size_t oldest_fold_reclaimed_id;
     size_t steps_remaining;
     size_t expression_depth;
     size_t loop_depth;
@@ -331,9 +333,11 @@ static void remap_binding_array_indices(struct Parser *parser, size_t array_id, 
     }
 }
 
-static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+static size_t compact_unreferenced_arrays_since(struct Parser *parser, struct Value *value,
+                                                size_t first_reclaimable_id) {
     size_t read_index;
     size_t write_index = 0;
+    size_t oldest_reclaimed_id = parser->next_array_id;
 
     for (read_index = 0; read_index < parser->array_count; read_index++) {
         struct ArrayValue array = parser->arrays[read_index];
@@ -342,7 +346,8 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         int preserve_root = parser_roots_reference_array(parser, array.id);
         int preserve_under_construction = array.under_construction;
 
-        if (preserve_returned || preserve_binding || preserve_root || preserve_under_construction) {
+        if (array.id < first_reclaimable_id || preserve_returned || preserve_binding ||
+            preserve_root || preserve_under_construction) {
             if (preserve_returned) {
                 value->array_index = write_index;
             }
@@ -350,9 +355,24 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
             remap_parser_root_array_indices(parser, array.id, write_index);
             parser->arrays[write_index] = array;
             write_index++;
+        } else if (array.id < oldest_reclaimed_id) {
+            oldest_reclaimed_id = array.id;
         }
     }
     parser->array_count = write_index;
+    return oldest_reclaimed_id;
+}
+
+static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+    compact_unreferenced_arrays_since(parser, value, 0);
+}
+
+static void compact_fold_arrays(struct Parser *parser) {
+    size_t oldest_reclaimed_id = compact_unreferenced_arrays_since(
+        parser, NULL, parser->while_condition_array_floor);
+    if (oldest_reclaimed_id < parser->oldest_fold_reclaimed_id) {
+        parser->oldest_fold_reclaimed_id = oldest_reclaimed_id;
+    }
 }
 
 static void compact_arrays_after_scope_pop(struct Parser *parser, struct Value *value) {
@@ -715,20 +735,39 @@ static struct Value parse_while_statement(struct Parser *parser) {
     const char *condition_start;
     long condition;
     struct Value condition_value;
-    size_t condition_array_count;
+    const size_t enclosing_array_floor = parser->while_condition_array_floor;
     struct Value value = integer_value(0);
 
     parser->cursor += 5;
     condition_start = parser->cursor;
     while (parser->status == RUSTIC_OK) {
+        size_t condition_array_count = parser->array_count;
+        size_t first_condition_array_id = parser->next_array_id;
+        size_t enclosing_oldest_reclaimed_id = parser->oldest_fold_reclaimed_id;
+        size_t oldest_reclaimed_id;
+
         parser->cursor = condition_start;
-        condition_array_count = parser->array_count;
+        if (value.kind == VALUE_ARRAY) {
+            /* This local value is not registered as a root. Keep the entry
+             * prefix fixed during fold cleanup, including in nested loops. */
+            parser->while_condition_array_floor = first_condition_array_id;
+        }
+        parser->oldest_fold_reclaimed_id = first_condition_array_id;
         condition_value = parse_expression(parser);
+        parser->while_condition_array_floor = enclosing_array_floor;
+        oldest_reclaimed_id = parser->oldest_fold_reclaimed_id;
+        parser->oldest_fold_reclaimed_id = oldest_reclaimed_id < enclosing_oldest_reclaimed_id
+            ? oldest_reclaimed_id : enclosing_oldest_reclaimed_id;
         if (parser->status != RUSTIC_OK || !value_as_integer(parser, condition_value, &condition)) {
-            parser->array_count = condition_array_count;
             return integer_value(0);
         }
-        parser->array_count = condition_array_count;
+        if (oldest_reclaimed_id < first_condition_array_id) {
+            /* Fold moved the entry prefix. Rewinding the old count would
+             * revive freed slots or leave a consumed condition temporary. */
+            compact_unreferenced_arrays_since(parser, NULL, first_condition_array_id);
+        } else {
+            parser->array_count = condition_array_count;
+        }
 
         if (condition == 0) {
             if (!skip_block(parser)) {
@@ -1752,13 +1791,18 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
 
+                /* The snapshot lets reducers reuse dead slots, subject to
+                 * the prefix protection for any active array-valued recheck. */
+                if (source_count > 0) {
+                    compact_fold_arrays(parser);
+                }
                 for (element_index = 0; element_index < source_count; element_index++) {
                     struct Value folded_value = call_binary_function(parser, reducer, accumulator, source_elements[element_index]);
                     if (parser->status != RUSTIC_OK || !value_as_integer(parser, folded_value, &accumulator)) {
                         return integer_value(0);
                     }
                 }
-                compact_unreferenced_arrays(parser, &arguments[0]);
+                compact_fold_arrays(parser);
                 return parse_index_postfix(parser, integer_value(accumulator));
             }
 
@@ -6537,6 +6581,8 @@ RusticStatus rustic_eval_expression(const char *source, long *out_value) {
     parser.next_function_id = 1;
     parser.array_count = 0;
     parser.next_array_id = 1;
+    parser.while_condition_array_floor = 0;
+    parser.oldest_fold_reclaimed_id = 0;
     parser.steps_remaining = RUSTIC_MAX_STEPS;
     parser.expression_depth = 0;
     parser.loop_depth = 0;
