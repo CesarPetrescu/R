@@ -4,7 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
-- Fixed premature array-slot exhaustion in `fold` by reclaiming dead slots after snapshotting the input, including temporaries consumed by earlier operands. During a `while` condition, fold's own cleanup preserves the entry slots, including any previous array-valued body result.
+- Fixed premature array-slot exhaustion in `fold` by reclaiming dead slots after snapshotting the input, including temporaries consumed before a first `while` condition. A recheck still protects the previous array-valued result from fold's cleanup.
 - Added `threshold_run_signal_density_ratio(array, min, max)` and `outlier_run_signal_density_ratio(array, min, max)` normalized threshold-run contrast helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
 - Added `threshold_run_signal_density_delta(array, min, max)` and `outlier_run_signal_density_delta(array, min, max)` normalized threshold-run balance helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
 - Added `count(array, value)` value-frequency helper support to the C-hosted Rustic interpreter, with loop-built, rebuilt, and function-returned collection showcase fixtures plus non-array, non-integer, and wrong-argument diagnostics.
