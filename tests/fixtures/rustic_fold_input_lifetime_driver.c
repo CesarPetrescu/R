@@ -68,6 +68,19 @@ int main(void) {
                RUSTIC_ERR_TOO_MANY_BINDINGS, -123)) return 10;
     if (!check(63, "fn bad(a,b){len([b])+1/0}; fold([4],0,bad)",
                RUSTIC_ERR_DIVISION_BY_ZERO, -123)) return 11;
-    if (!check(0, "6*7", RUSTIC_OK, 42)) return 12;
+    /* A fold must not regress a later allocation after a consumed sibling. */
+    if (!check(63, "fn add(a,b){a+b}; len([4])+fold(a0,0,add)+len([7])",
+               RUSTIC_OK, 2)) return 12;
+    /* The reducer itself can also use that slot before the call finishes. */
+    if (!check(63, "fn step(a,b){a+b+len([b])}; len([4])+fold(a0,0,step)",
+               RUSTIC_OK, 2)) return 13;
+    /* An empty source skips the reducer and still reclaims the dead slot. */
+    if (!check(63, "a0=[]; fn bad(a,b){1/0}; len([4])+fold(a0,0,bad)+len([7])",
+               RUSTIC_OK, 2)) return 14;
+    /* On a recheck, free temporaries made in this condition, not its prior result. */
+    if (!check(62, "let i=0; fn step(a,b){a+b+len([b])}; "
+                   "sum({while len([4])+fold(a0,0,step)-2*i {i=1;[3]};})+a61[0]",
+               RUSTIC_OK, 64)) return 15;
+    if (!check(0, "6*7", RUSTIC_OK, 42)) return 16;
     return 0;
 }

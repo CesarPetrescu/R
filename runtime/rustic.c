@@ -74,6 +74,7 @@ struct Parser {
     struct ArrayValue arrays[RUSTIC_MAX_ARRAYS];
     size_t array_count;
     size_t next_array_id;
+    size_t while_condition_array_floor;
     size_t steps_remaining;
     size_t expression_depth;
     size_t loop_depth;
@@ -722,6 +723,7 @@ static struct Value parse_while_statement(struct Parser *parser) {
     long condition;
     struct Value condition_value;
     size_t condition_array_count;
+    const size_t enclosing_array_floor = parser->while_condition_array_floor;
     struct Value value = integer_value(0);
 
     parser->cursor += 5;
@@ -729,7 +731,11 @@ static struct Value parse_while_statement(struct Parser *parser) {
     while (parser->status == RUSTIC_OK) {
         parser->cursor = condition_start;
         condition_array_count = parser->array_count;
+        /* Fold must not move the prefix that the legacy condition cleanup
+         * keeps, including any result from the previous iteration. */
+        parser->while_condition_array_floor = parser->next_array_id;
         condition_value = parse_expression(parser);
+        parser->while_condition_array_floor = enclosing_array_floor;
         if (parser->status != RUSTIC_OK || !value_as_integer(parser, condition_value, &condition)) {
             parser->array_count = condition_array_count;
             return integer_value(0);
@@ -1088,7 +1094,6 @@ static struct Value parse_factor_impl(struct Parser *parser) {
         }
         skip_spaces(parser);
         if (*parser->cursor == '(') {
-            size_t first_argument_array_id = parser->next_array_id;
             parser->cursor++;
             argument_count = 0;
             skip_spaces(parser);
@@ -1759,16 +1764,18 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
 
-                /* The snapshot lets reducers reuse slots allocated by this
-                 * call. Older slots can hold a still-live while-body result. */
-                compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                /* The snapshot lets reducers reuse dead slots. Preserve the
+                 * entry prefix of an active while condition, not of this call. */
+                if (source_count > 0) {
+                    compact_unreferenced_arrays_since(parser, NULL, parser->while_condition_array_floor);
+                }
                 for (element_index = 0; element_index < source_count; element_index++) {
                     struct Value folded_value = call_binary_function(parser, reducer, accumulator, source_elements[element_index]);
                     if (parser->status != RUSTIC_OK || !value_as_integer(parser, folded_value, &accumulator)) {
                         return integer_value(0);
                     }
                 }
-                compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                compact_unreferenced_arrays_since(parser, NULL, parser->while_condition_array_floor);
                 return parse_index_postfix(parser, integer_value(accumulator));
             }
 
@@ -6547,6 +6554,7 @@ RusticStatus rustic_eval_expression(const char *source, long *out_value) {
     parser.next_function_id = 1;
     parser.array_count = 0;
     parser.next_array_id = 1;
+    parser.while_condition_array_floor = 0;
     parser.steps_remaining = RUSTIC_MAX_STEPS;
     parser.expression_depth = 0;
     parser.loop_depth = 0;
