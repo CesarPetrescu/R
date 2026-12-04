@@ -105,6 +105,29 @@ int main(void) {
     ok &= check_zip(62, "let i=0; fn pair(x,y){x+y}; "
                         "sum({while if i {len([4])+len(zip_with(a0,a1,pair))-2} "
                         "else {1} {i=1;[3]};})", RUSTIC_OK, 3);
+    /* A first check can reclaim an earlier operand's consumed literal. A
+     * stale slot count would keep the zip result in that slot on recheck. */
+    ok &= check_zip(63, "let i=0; fn pair(x,y){x+y}; len([4])+"
+                        "sum({while len(zip_with(a0,a1,pair))-(if i {1} else {i=1;0}) {a1};})",
+                    RUSTIC_OK, 2);
+    ok &= check_zip(63, "fn pair(x,y){x+y}; len([4])+"
+                        "{while len(zip_with(a0,a1,pair)) {[8][0];break;}}",
+                    RUSTIC_OK, 9);
+    /* The empty path only compacts once; never invoke the callback. */
+    ok &= check_zip(63, "a0=[]; fn bad(x,y){1/0}; len([4])+"
+                        "{while len(zip_with(a0,a1,bad)) {0}; len([7])}",
+                    RUSTIC_OK, 2);
+    /* Preserve and remap a newer binding when the consumed literal moves. */
+    ok &= check_zip(62, "let saved=0; fn pair(x,y){x+y}; len([{saved=[8];0}])+"
+                        "{while len(zip_with(a0,a1,pair))-1 {0}}+saved[0]+len([7])+a61[0]",
+                    RUSTIC_OK, 71);
+    /* An inner first check must still protect its enclosing loop's result. */
+    ok &= check_zip(62, "let i=0; fn pair(x,y){x+y}; "
+                        "sum({while i==0 || len([4])+{while len(zip_with(a0,a1,pair))-1 {0}}"
+                        "+len([7])==0 {i=1;[3]};})+a61[0]",
+                    RUSTIC_OK, 64);
+    ok &= check_zip(64, "fn pair(x,y){x+y}; len(a0)+{while len(zip_with(a0,a1,pair)) {0}}",
+                    RUSTIC_ERR_TOO_MANY_BINDINGS, -123);
     /* The condition's protection must end before evaluating the loop body. */
     ok &= check_zip(63, "fn pair(x,y){x+y}; let i=0; "
                         "sum({while i<2 {if i {sum(zip_with(a0,a1,pair))} else {0}; "
