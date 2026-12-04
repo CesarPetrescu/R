@@ -331,7 +331,8 @@ static void remap_binding_array_indices(struct Parser *parser, size_t array_id, 
     }
 }
 
-static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+static void compact_unreferenced_arrays_since(struct Parser *parser, struct Value *value,
+                                               size_t first_reclaimable_id) {
     size_t read_index;
     size_t write_index = 0;
 
@@ -342,7 +343,8 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         int preserve_root = parser_roots_reference_array(parser, array.id);
         int preserve_under_construction = array.under_construction;
 
-        if (preserve_returned || preserve_binding || preserve_root || preserve_under_construction) {
+        if (array.id < first_reclaimable_id || preserve_returned || preserve_binding ||
+            preserve_root || preserve_under_construction) {
             if (preserve_returned) {
                 value->array_index = write_index;
             }
@@ -353,6 +355,10 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         }
     }
     parser->array_count = write_index;
+}
+
+static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+    compact_unreferenced_arrays_since(parser, value, 0);
 }
 
 static void compact_arrays_after_scope_pop(struct Parser *parser, struct Value *value) {
@@ -477,6 +483,7 @@ static struct Value parse_block_expression(struct Parser *parser) {
 }
 
 static struct Value parse_if_expression(struct Parser *parser) {
+    const size_t first_selector_array_id = parser->next_array_id;
     long condition;
     struct Value condition_value;
     struct Value value = integer_value(0);
@@ -485,6 +492,12 @@ static struct Value parse_if_expression(struct Parser *parser) {
     condition_value = parse_expression(parser);
     if (parser->status != RUSTIC_OK || !value_as_integer(parser, condition_value, &condition)) {
         return integer_value(0);
+    }
+
+    /* The selector is now an integer. Leave preexisting slots (including an
+     * enclosing while's previous result) alone. */
+    if (parser->next_array_id != first_selector_array_id) {
+        compact_unreferenced_arrays_since(parser, NULL, first_selector_array_id);
     }
 
     if (condition != 0) {
@@ -606,6 +619,7 @@ static int parse_match_arm_pattern(struct Parser *parser, long *out_pattern, int
 }
 
 static struct Value parse_match_expression(struct Parser *parser) {
+    const size_t first_selector_array_id = parser->next_array_id;
     struct Value scrutinee_value;
     struct Value value = integer_value(0);
     size_t skipped_depth;
@@ -622,6 +636,9 @@ static struct Value parse_match_expression(struct Parser *parser) {
     scrutinee_value = parse_expression(parser);
     if (parser->status != RUSTIC_OK || !value_as_integer(parser, scrutinee_value, &scrutinee)) {
         return integer_value(0);
+    }
+    if (parser->next_array_id != first_selector_array_id) {
+        compact_unreferenced_arrays_since(parser, NULL, first_selector_array_id);
     }
 
     skip_spaces(parser);
