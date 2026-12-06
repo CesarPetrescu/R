@@ -1,0 +1,23 @@
+# source => integer result or error:diagnostic
+let mode=0o78; mode & 0o700 => error:expected integer
+0b102 => error:expected integer
+-0o79 => error:expected integer
+0b10_2 => error:expected integer
+1 + -0o7_8 => error:expected integer
+sum([0o78]) => error:expected integer
+len([0b10_2]) => error:expected integer
+match 0 {0 => 42, -0o78 => 7} => error:expected integer
+match 0b12 {0 => 42, _ => 7} => error:expected integer
+match 1 {1 => 42, _ => 0b102} => error:expected integer
+0 && -0o7_8 => error:expected integer
+1 || missing(0b102) => error:expected integer
+0o7_55 & 0b111 => 5
+fn mask(n){n & 0o700}; mask(0o755,) => 448
+match -0b10_1 {-0o5 => 42, _ => 0} => 42
+0b1 2 => error:expected semicolon
+0o7_ => error:expected semicolon
+0o7__8 => error:expected semicolon
+0o7suffix => error:expected semicolon
+0B102 => error:expected semicolon
+0xFA2 => 4002
+1 || -0b111111111111111111111111111111111111111111111111111111111111111111111111 => 1
