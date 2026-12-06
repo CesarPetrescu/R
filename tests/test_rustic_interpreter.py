@@ -2131,6 +2131,17 @@ def test_c_hosted_rustic_interpreter_summarizes_arrays_with_sum_helper(tmp_path)
         assert result.stdout == f"{source} => {expected}\n"
 
 
+def test_c_hosted_rustic_interpreter_reuses_sum_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-sum-temporary-slot"
+    subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-Iruntime/include",
+         "runtime/rustic.c", "tests/fixtures/rustic_sum_temporary_slot_driver.c", "-o", str(binary)],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    )
+    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_runs_sum_overflow_contract_fixture(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     long_max = (1 << (ctypes.sizeof(ctypes.c_long) * 8 - 1)) - 1
