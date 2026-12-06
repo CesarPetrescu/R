@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-10-17
+Last updated: 2026-12-06
 
 ## Repository
 
@@ -15,6 +15,7 @@ Last updated: 2026-10-17
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
+- `sum(array)` retains checked accumulation and now releases dead array slots allocated while evaluating its argument. Sequential sums reuse one free slot; bindings and enclosing roots are remapped, unfinished literals and older arrays stay live, and the C API still preserves output on overflow or genuine exhaustion. The strict-C99 `rustic_sum_temporary_slot_driver.c` exercises the capacity boundary, a moved binding, enclosing argument/literal roots, a false loop recheck, lazy syntax, and fresh-call recovery.
 - Lowercase `0o` literals express POSIX-style permission masks (`let mode=0o755; (mode & 0o700) == 0o700` returns `1`) in signed expressions, arrays, functions and evaluated match patterns; the shared radix parser accepts single between-digit underscores, checks host-`long` bounds including `LONG_MIN`, and preserves lazy grammar-only skipped expressions. Missing or invalid first digits report `expected integer`; unmatched suffixes retain surrounding syntax errors. The 19-row executable fixture and portable strict-C99 C API driver cover duplicate cross-base match patterns, unchanged output on overflow, and next-call recovery.
 - Function-value `==`/`!=` compare stable declaration identities rather than code text or reusable slots. Aliases remain equal through inner shadowing, distinct declarations are unequal, expired handles return `undefined identifier` even after slot reuse, and a live left function with an integer/array right operand reports `expected function`. Skipped comparisons stay lazy; ordering is integer-only. The 18-row C-host contract and strict-C99 direct C API fixture cover composition, error precedence, output preservation, recovery and 65 repeated comparisons.
 - Integer-array `==`/`!=` compare length and ordered element values, not handles: `[1, 2] == push([1], 2)` returns `1`, and `[1] != [2]` returns `1`. The left array is snapshotted before right-operand evaluation to withstand allocation/compaction and mutable binding updates. Mixed types report `expected array` when the left operand is an array, otherwise `expected integer`; ordering remains integer-only and a second unparenthesized comparison still reports `expected operator`. The 18-row executable fixture, direct strict-C99 C API driver and 65-iteration cleanup test cover value semantics, laziness, diagnostics, unchanged output on failure and recovery.
@@ -191,6 +192,7 @@ Last updated: 2026-10-17
 - `LICENSE` declares GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`) terms so distributed and network-served modified versions remain open-source.
 
 ## Verified commands
+The `sum` temporary-slot package uses `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'sum_temporary_slots or sum_overflow_contract or summarizes_arrays_with_sum_helper or rejects_invalid_sum_helper_arguments'` for its focused strict-C99 C API and existing arithmetic contracts. The full standalone pytest/report/lint and rebuilt Compose matrix below remains required.
 The octal permission-mask package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'octal_literal or octal_permission'` for focused strict-C99 host/API, malformed literal and boundary coverage; full host/report/lint/fresh Docker commands below remain required before push.
 The function identity package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'function_equality or compares_function_alias_by_identity or array_equality'` to the focused C99/API matrix; the full host, report, lint and fresh Docker commands below remain required before push.
 The array-equality package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'array_equality or temporary_array_comparisons'` to focused strict-C99 host, direct C API and temporary-cleanup coverage; the full host/report/lint/fresh Docker commands below remain mandatory before push.
