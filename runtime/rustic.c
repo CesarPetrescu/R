@@ -544,6 +544,12 @@ static int integer_token_digit(const char *cursor, unsigned long base) {
            (*cursor == '_' && integer_digit(cursor[1], base) >= 0);
 }
 
+/* A decimal digit adjoining a binary or octal token (even through one '_')
+   is a malformed literal, not the start of another expression. */
+static int invalid_radix_digit(const char *cursor, unsigned long base) {
+    return base < 10UL && isdigit((unsigned char)(*cursor == '_' ? cursor[1] : *cursor));
+}
+
 static int parse_integer_token(struct Parser *parser, long *out_integer) {
     const char *cursor = parser->cursor;
     int negative = *cursor == '-';
@@ -572,6 +578,10 @@ static int parse_integer_token(struct Parser *parser, long *out_integer) {
             magnitude = magnitude * base + digit;
         }
         cursor++;
+    }
+    if (invalid_radix_digit(cursor, base)) {
+        parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+        return 0;
     }
     *out_integer = negative ? (magnitude == (unsigned long)LONG_MAX + 1UL
                                    ? LONG_MIN : -(long)magnitude)
@@ -5804,6 +5814,10 @@ static int skip_factor_expression_impl(struct Parser *parser) {
         }
         while (integer_token_digit(cursor, base)) {
             cursor++;
+        }
+        if (invalid_radix_digit(cursor, base)) {
+            parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+            return 0;
         }
         parser->cursor = cursor;
         return skip_index_postfix(parser);
