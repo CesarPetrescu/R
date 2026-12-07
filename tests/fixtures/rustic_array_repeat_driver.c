@@ -20,6 +20,8 @@ int main(void) {
     char boundary[128];
     char source[2048] = "";
     char *tail = source;
+    char *after_61 = source;
+    char *after_62 = source;
     int i;
 
     if (!check("[1; 17][0]", RUSTIC_ERR_TOO_MANY_BINDINGS, 12345)) return 1;
@@ -37,6 +39,8 @@ int main(void) {
         int written = snprintf(tail, remaining, "let a%d=[%d]; ", i, i);
         if (written < 0 || (size_t)written >= remaining) return 13;
         tail += written;
+        if (i == 60) after_61 = tail;
+        if (i == 61) after_62 = tail;
     }
     strcpy(tail, "let n=0; while n<4 { [1; {n=n+1; continue;}]; }; [a62[0]; 16][15]+n");
     if (!check(source, RUSTIC_OK, 66)) return 9;
@@ -46,6 +50,31 @@ int main(void) {
     if (!check(source, RUSTIC_ERR_TOO_MANY_BINDINGS, 12345)) return 11;
     strcpy(tail, "let n=0; while n<4 { len([{n=n+1;continue;}]); }; a62[0]+n");
     if (!check(source, RUSTIC_OK, 66)) return 14;
+    strcpy(tail, "sum([len([7]);len([8])])");
+    if (!check(source, RUSTIC_ERR_TOO_MANY_BINDINGS, 12345)) return 15;
+    strcpy(tail, "0 && [len([7]);len([8])]");
+    if (!check(source, RUSTIC_OK, 0)) return 16;
+
+    /* With two free slots the repeat reserves one and its operands can share the other. */
+    tail = after_62;
+    strcpy(tail, "sum([len([7]);len([8])])+a61[0]");
+    if (!check(source, RUSTIC_OK, 62)) return 17;
+    strcpy(tail, "sum([len([7]);[8][1]])");
+    if (!check(source, RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS, 12345)) return 18;
+    strcpy(tail, "let i=0; len([len([{i=i+1; i}]);len([8])-1])+i");
+    if (!check(source, RUSTIC_OK, 1)) return 19;
+    strcpy(tail, "let saved=0; sum([len({saved=[9];saved});len([8])])");
+    if (!check(source, RUSTIC_ERR_TOO_MANY_BINDINGS, 12345)) return 23;
+
+    tail = after_61;
+    /* The seed argument is older than saved, which must survive moving down a slot. */
+    strcpy(tail, "let saved=0; fn seed(a,x){len(a)+x}; "
+                 "sum([seed([7],{saved=[9];1});len([8])])+saved[0]+a60[0]");
+    if (!check(source, RUSTIC_OK, 71)) return 20;
+    strcpy(tail, "let i=0; sum({while i==0 || len([len([7]);len([8])-1]) {i=1;[5]}})+a60[0]");
+    if (!check(source, RUSTIC_OK, 65)) return 21;
+    strcpy(tail, "fn scored(a,b){a[0]+sum(b)}; scored([5],[len([7]);len([8])])+a60[0]");
+    if (!check(source, RUSTIC_OK, 66)) return 22;
     if (!check("6 * 7", RUSTIC_OK, 42)) return 12;
     return 0;
 }

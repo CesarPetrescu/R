@@ -331,7 +331,8 @@ static void remap_binding_array_indices(struct Parser *parser, size_t array_id, 
     }
 }
 
-static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+static void compact_unreferenced_arrays_since(struct Parser *parser, struct Value *value,
+                                               size_t first_reclaimable_id) {
     size_t read_index;
     size_t write_index = 0;
 
@@ -342,7 +343,8 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         int preserve_root = parser_roots_reference_array(parser, array.id);
         int preserve_under_construction = array.under_construction;
 
-        if (preserve_returned || preserve_binding || preserve_root || preserve_under_construction) {
+        if (array.id < first_reclaimable_id || preserve_returned || preserve_binding ||
+            preserve_root || preserve_under_construction) {
             if (preserve_returned) {
                 value->array_index = write_index;
             }
@@ -353,6 +355,10 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         }
     }
     parser->array_count = write_index;
+}
+
+static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+    compact_unreferenced_arrays_since(parser, value, 0);
 }
 
 static void compact_arrays_after_scope_pop(struct Parser *parser, struct Value *value) {
@@ -844,6 +850,7 @@ static struct Value parse_array_literal(struct Parser *parser) {
     skip_spaces(parser);
     if (*parser->cursor != ']') {
         while (parser->status == RUSTIC_OK) {
+            const size_t first_seed_array_id = parser->next_array_id;
             int is_repeat;
 
             if (array->element_count >= RUSTIC_MAX_ARRAY_ELEMENTS) {
@@ -873,6 +880,11 @@ static struct Value parse_array_literal(struct Parser *parser) {
                 struct Value count_value;
                 long count;
 
+                /* Only the seed's integer is needed now. Do not reclaim
+                 * older slots, which can hold the previous while result. */
+                if (parser->next_array_id != first_seed_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_seed_array_id);
+                }
                 parser->cursor++;
                 count_value = parse_expression(parser);
                 /* The count can allocate and compact arrays too. */
