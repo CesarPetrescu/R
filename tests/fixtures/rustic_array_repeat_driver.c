@@ -65,8 +65,24 @@ int main(void) {
     if (!check(source, RUSTIC_OK, 1)) return 19;
     strcpy(tail, "let saved=0; sum([len({saved=[9];saved});len([8])])");
     if (!check(source, RUSTIC_ERR_TOO_MANY_BINDINGS, 12345)) return 23;
+    /* A postfix index can reuse the slot consumed by the repeat count. */
+    strcpy(tail, "[7;len([8])][len([9])-1]");
+    if (!check(source, RUSTIC_OK, 7)) return 24;
+    strcpy(tail, "[7;len([8])-1][len([9])-1]");
+    if (!check(source, RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS, 12345)) return 25;
+    strcpy(tail, "let saved=0; [7;len({saved=[8];saved})][len([9])-1]");
+    if (!check(source, RUSTIC_ERR_TOO_MANY_BINDINGS, 12345)) return 26;
 
     tail = after_61;
+    /* The dead count argument precedes a newer array saved in a binding. */
+    strcpy(tail, "let saved=0; fn size(a,b){len(a)+b}; "
+                 "[7;size([8],{saved=[11];0})][len([9])-1]+saved[0]+a60[0]");
+    if (!check(source, RUSTIC_OK, 78)) return 27;
+    strcpy(tail, "fn both(a,b){a[0]+b}; both([5],[7;len([8])][len([9])-1])+a60[0]");
+    if (!check(source, RUSTIC_OK, 72)) return 28;
+    /* The false recheck still needs the unbound result of the previous body. */
+    strcpy(tail, "let i=0; sum({while i==0 || [0;len([8])][len([9])-1] {i=1;[5]}})+a60[0]");
+    if (!check(source, RUSTIC_OK, 65)) return 29;
     /* The seed argument is older than saved, which must survive moving down a slot. */
     strcpy(tail, "let saved=0; fn seed(a,x){len(a)+x}; "
                  "sum([seed([7],{saved=[9];1});len([8])])+saved[0]+a60[0]");

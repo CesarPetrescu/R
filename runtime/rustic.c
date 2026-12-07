@@ -877,6 +877,7 @@ static struct Value parse_array_literal(struct Parser *parser) {
                 return integer_value(0);
             }
             if (is_repeat) {
+                const size_t first_count_array_id = parser->next_array_id;
                 struct Value count_value;
                 long count;
 
@@ -915,6 +916,11 @@ static struct Value parse_array_literal(struct Parser *parser) {
                 }
                 while (array->element_count < (size_t)count) {
                     array->elements[array->element_count++] = element;
+                }
+                /* The count is no longer needed by the postfix parser. Keep
+                 * the repeat reserved and leave all older slots in place. */
+                if (parser->next_array_id != first_count_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_count_array_id);
                 }
                 break;
             }
