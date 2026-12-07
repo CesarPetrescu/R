@@ -331,7 +331,8 @@ static void remap_binding_array_indices(struct Parser *parser, size_t array_id, 
     }
 }
 
-static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+static void compact_unreferenced_arrays_since(struct Parser *parser, struct Value *value,
+                                               size_t first_reclaimable_id) {
     size_t read_index;
     size_t write_index = 0;
 
@@ -342,7 +343,8 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         int preserve_root = parser_roots_reference_array(parser, array.id);
         int preserve_under_construction = array.under_construction;
 
-        if (preserve_returned || preserve_binding || preserve_root || preserve_under_construction) {
+        if (array.id < first_reclaimable_id || preserve_returned || preserve_binding ||
+            preserve_root || preserve_under_construction) {
             if (preserve_returned) {
                 value->array_index = write_index;
             }
@@ -353,6 +355,10 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
         }
     }
     parser->array_count = write_index;
+}
+
+static void compact_unreferenced_arrays(struct Parser *parser, struct Value *value) {
+    compact_unreferenced_arrays_since(parser, value, 0);
 }
 
 static void compact_arrays_after_scope_pop(struct Parser *parser, struct Value *value) {
@@ -844,6 +850,9 @@ static struct Value parse_array_literal(struct Parser *parser) {
     skip_spaces(parser);
     if (*parser->cursor != ']') {
         while (parser->status == RUSTIC_OK) {
+            const size_t first_seed_array_id = parser->next_array_id;
+            int is_repeat;
+
             if (array->element_count >= RUSTIC_MAX_ARRAY_ELEMENTS) {
                 parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                 return integer_value(0);
@@ -854,12 +863,69 @@ static struct Value parse_array_literal(struct Parser *parser) {
                 parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
                 return integer_value(0);
             }
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, element_value, &element)) {
+            if (parser->status != RUSTIC_OK || !skip_spaces_after_loop_control(parser)) {
                 return integer_value(0);
+            }
+            is_repeat = array->element_count == 0 && *parser->cursor == ';';
+            if (is_repeat && parser->loop_control != LOOP_CONTROL_NONE) {
+                /* Abandon the repeat before checking its seed or evaluating its count.
+                 * Ordinary lists retain their existing delimiter handling. */
+                array->under_construction = 0;
+                return integer_value(0);
+            }
+            if (!value_as_integer(parser, element_value, &element)) {
+                return integer_value(0);
+            }
+            if (is_repeat) {
+                const size_t first_count_array_id = parser->next_array_id;
+                struct Value count_value;
+                long count;
+
+                /* Only the seed's integer is needed now. Do not reclaim
+                 * older slots, which can hold the previous while result. */
+                if (parser->next_array_id != first_seed_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_seed_array_id);
+                }
+                parser->cursor++;
+                count_value = parse_expression(parser);
+                /* The count can allocate and compact arrays too. */
+                array = array_by_id(parser, array_id, &array_index);
+                if (array == NULL) {
+                    parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
+                    return integer_value(0);
+                }
+                if (parser->loop_control != LOOP_CONTROL_NONE) {
+                    array->under_construction = 0;
+                    return integer_value(0);
+                }
+                if (parser->status != RUSTIC_OK || !value_as_integer(parser, count_value, &count)) {
+                    return integer_value(0);
+                }
+                skip_spaces(parser);
+                if (*parser->cursor != ']') {
+                    parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACKET;
+                    return integer_value(0);
+                }
+                if (count < 0) {
+                    parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+                    return integer_value(0);
+                }
+                if (count > RUSTIC_MAX_ARRAY_ELEMENTS) {
+                    parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
+                    return integer_value(0);
+                }
+                while (array->element_count < (size_t)count) {
+                    array->elements[array->element_count++] = element;
+                }
+                /* The count is no longer needed by the postfix parser. Keep
+                 * the repeat reserved and leave all older slots in place. */
+                if (parser->next_array_id != first_count_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_count_array_id);
+                }
+                break;
             }
             array->elements[array->element_count] = element;
             array->element_count++;
-            skip_spaces(parser);
             if (*parser->cursor != ',') {
                 break;
             }
@@ -5757,20 +5823,29 @@ static int skip_factor_expression_impl(struct Parser *parser) {
         parser->cursor++;
         skip_spaces(parser);
         if (*parser->cursor != ']') {
-            while (parser->status == RUSTIC_OK) {
+            if (!skip_expression_operand(parser)) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (*parser->cursor == ';') {
+                parser->cursor++;
                 if (!skip_expression_operand(parser)) {
                     return 0;
                 }
-                skip_spaces(parser);
-                if (*parser->cursor != ',') {
-                    break;
-                }
-                parser->cursor++;
-                skip_spaces(parser);
-                if (*parser->cursor == ']') {
-                    break;
+            } else {
+                while (*parser->cursor == ',') {
+                    parser->cursor++;
+                    skip_spaces(parser);
+                    if (*parser->cursor == ']') {
+                        break;
+                    }
+                    if (!skip_expression_operand(parser)) {
+                        return 0;
+                    }
+                    skip_spaces(parser);
                 }
             }
+            skip_spaces(parser);
         }
         if (*parser->cursor != ']') {
             parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACKET;
