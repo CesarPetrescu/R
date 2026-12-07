@@ -360,6 +360,23 @@ int main(void) {
     if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
         return 84;
     }
+    if (rustic_eval_expression("sum({ [5]; let marker = push([0], 1); }) / 0", &out) !=
+            RUSTIC_ERR_DIVISION_BY_ZERO || out != 42) {
+        return 85;
+    }
+    if (rustic_eval_expression("{ [5]; let marker = push([0], 1); }[0]", &out) !=
+            RUSTIC_OK || out != 5) {
+        return 86;
+    }
+    if (rustic_eval_expression(
+            "let a=[5]; let i=0; sum({while !i || {let j=0; "
+            "while !j || len(push(a,{a=0;1})) {if j {break;} else {j=1;[2]}}; "
+            "len([8])-1} {i=1;a}}) / 0", &out) != RUSTIC_ERR_DIVISION_BY_ZERO || out != 5) {
+        return 87;
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 88;
+    }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
 }
