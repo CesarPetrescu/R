@@ -739,9 +739,17 @@ static struct Value parse_while_statement(struct Parser *parser) {
     parser->cursor += 5;
     condition_start = parser->cursor;
     while (parser->status == RUSTIC_OK) {
+        const struct StatementResultRoot root = { &value, parser->statement_result_roots };
+
         parser->cursor = condition_start;
         condition_array_count = parser->array_count;
+        /* A nested loop or helper can compact arrays during this recheck.
+         * The previous body result is still live until the condition is true. */
+        if (value.kind == VALUE_ARRAY) {
+            parser->statement_result_roots = &root;
+        }
         condition_value = parse_expression(parser);
+        parser->statement_result_roots = root.previous;
         if (parser->status != RUSTIC_OK || !value_as_integer(parser, condition_value, &condition)) {
             parser->array_count = condition_array_count;
             return integer_value(0);

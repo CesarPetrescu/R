@@ -12,3 +12,6 @@ sum({ [2,3]; let inner=sum({ [7,8]; let marker=push([9], 0); }); }) => 5
 { [9]; let marker=push([0], 1); }[1] => error:array index out of bounds
 [1]; let marker=0; => error:expected integer
 { [1]; let marker=1 / 0; }[0] => error:division by zero
+let i=0; let a=[5]; sum({while !i || {let j=0; while !j || len(push(a,{a=0;1})) {if j {break;} else {j=1;[2]}}; len([8])-1} {i=1;a}}) => 5
+let i=0; let a=[5]; sum({while !i || {let j=0; while !j || len(push(a,{a=0;1})) {if j {break;} else {j=1;2}}; len([8])-1} {i=1;a}}) => 5
+let i=0; let a=[5]; sum({while !i || {let j=0; while !j || len(push(a,{a=0;1})) {if j {break;} else {j=1;a}}; len([8])-1} {i=1;a}}) => 5
