@@ -607,6 +607,19 @@ def test_c_hosted_rustic_interpreter_array_trailing_comma_contract(tmp_path):
             assert result.stderr == f"{expected}: {source}\n"
 
 
+def test_c_hosted_rustic_interpreter_reuses_array_list_element_slots(tmp_path):
+    binary = tmp_path / "rustic-array-list-slot-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_array_list_slot_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_evaluates_unary_minus_in_binding(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "let x = -3; x + 5"
