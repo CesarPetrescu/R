@@ -6084,9 +6084,10 @@ static struct Value parse_expression(struct Parser *parser) {
     return value;
 }
 
-static void parse_let_statement(struct Parser *parser) {
+static void parse_let_statement(struct Parser *parser, enum ValueKind last_kind) {
     char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
     struct Value value;
+    size_t index;
 
     parser->cursor += 3;
     if (!parse_identifier(parser, name, sizeof(name))) {
@@ -6111,6 +6112,27 @@ static void parse_let_statement(struct Parser *parser) {
         return;
     }
     parser->cursor++;
+
+    /* Retire a hidden binding only after its initializer can no longer read
+     * it. Leave inherited arrays and array-valued statement results alone:
+     * they can still be used by an enclosing loop or block. */
+    if (last_kind != VALUE_ARRAY) {
+        for (index = parser->binding_count; index > 0; index--) {
+            struct Binding *binding = &parser->bindings[index - 1];
+            if (binding->scope_depth != parser->scope_depth) {
+                break;
+            }
+            if (strcmp(binding->name, name) == 0) {
+                const struct ArrayValue *array = array_from_value(parser, binding->value);
+                if (array != NULL && array->scope_depth == parser->scope_depth) {
+                    binding->value = value;
+                    compact_unreferenced_arrays(parser, &value);
+                    return;
+                }
+                break;
+            }
+        }
+    }
     add_binding(parser, name, value);
     compact_unreferenced_arrays(parser, &value);
 }
@@ -6417,7 +6439,7 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
         }
 
         if (cursor_starts_keyword(parser, "let")) {
-            parse_let_statement(parser);
+            parse_let_statement(parser, value.kind);
             saw_statement = 1;
             continue;
         }
