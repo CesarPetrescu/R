@@ -3148,6 +3148,20 @@ def test_c_hosted_rustic_interpreter_runs_histogram_distance_overflow_contract_f
             assert result.stdout == f"{source} => {expected}\n"
 
 
+def test_c_hosted_rustic_weighted_callback_array_slots(tmp_path):
+    binary = tmp_path / "rustic-weighted-callback-slots"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_weighted_callback_slots_driver.c"),
+         "-o", str(binary)],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_runs_weighted_score_overflow_contract_fixture(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     long_max = (1 << (ctypes.sizeof(ctypes.c_long) * 8 - 1)) - 1
