@@ -4825,9 +4825,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 for (element_index = 0; element_index < source_count; element_index++) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
-                /* The callbacks need the snapshot, not its original slot.
-                 * Older arrays can still hold a previous while body result. */
-                if (source_count > 0 && parser->array_count >= RUSTIC_MAX_ARRAYS) {
+                /* Callbacks can need more than one free slot. Keep the snapshot,
+                 * live roots and older arrays, but release dead argument temporaries. */
+                if (source_count > 0 && parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
                 for (element_index = 0; element_index < source_count; element_index++) {
