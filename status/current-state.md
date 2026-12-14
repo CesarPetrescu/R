@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-10-17
+Last updated: 2026-12-12
 
 ## Repository
 
@@ -15,6 +15,7 @@ Last updated: 2026-10-17
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
+- Before the first `weighted_score` callback, dead argument temporaries are reclaimed after snapshotting a nonempty input, even below full capacity. The strict-C99 direct API fixture checks a callback with two simultaneously live literals at 62 bound arrays, genuine exhaustion at 63 or with an extra bound input, and retention of older loop results. It also covers callback order, remapping, earlier arguments, unfinished literals and unchanged output on failure. No new helper or ABI change; post-reduction cleanup is unchanged.
 - Lowercase `0o` literals express POSIX-style permission masks (`let mode=0o755; (mode & 0o700) == 0o700` returns `1`) in signed expressions, arrays, functions and evaluated match patterns; the shared radix parser accepts single between-digit underscores, checks host-`long` bounds including `LONG_MIN`, and preserves lazy grammar-only skipped expressions. Missing or invalid first digits report `expected integer`; unmatched suffixes retain surrounding syntax errors. The 19-row executable fixture and portable strict-C99 C API driver cover duplicate cross-base match patterns, unchanged output on overflow, and next-call recovery.
 - Function-value `==`/`!=` compare stable declaration identities rather than code text or reusable slots. Aliases remain equal through inner shadowing, distinct declarations are unequal, expired handles return `undefined identifier` even after slot reuse, and a live left function with an integer/array right operand reports `expected function`. Skipped comparisons stay lazy; ordering is integer-only. The 18-row C-host contract and strict-C99 direct C API fixture cover composition, error precedence, output preservation, recovery and 65 repeated comparisons.
 - Integer-array `==`/`!=` compare length and ordered element values, not handles: `[1, 2] == push([1], 2)` returns `1`, and `[1] != [2]` returns `1`. The left array is snapshotted before right-operand evaluation to withstand allocation/compaction and mutable binding updates. Mixed types report `expected array` when the left operand is an array, otherwise `expected integer`; ordering remains integer-only and a second unparenthesized comparison still reports `expected operator`. The 18-row executable fixture, direct strict-C99 C API driver and 65-iteration cleanup test cover value semantics, laziness, diagnostics, unchanged output on failure and recovery.
@@ -222,7 +223,7 @@ The `outlier_score` overflow package adds `python3 -m pytest -q tests/test_rusti
 
 The `histogram_distance_score`/`histogram_within_distance` overflow work package adds `python3 -m pytest -q tests/test_rustic_interpreter.py -k 'histogram_distance_overflow_contract or c_api_contract'` to the focused C-host matrix; full host, report, lint and fresh Docker commands below remain required before push.
 The `histogram_pairs_score` overflow work package adds `python3 -m pytest -q tests/test_rustic_interpreter.py -k 'histogram_pair or c_api_contract'` to the focused C-host matrix; full host, report, lint and fresh Docker commands below remain required before push.
-The `weighted_score` overflow work package adds `python3 -m pytest -q tests/test_rustic_interpreter.py -k 'weighted_score_overflow or c_api_contract'` to the focused C-host matrix; the full host, report, lint and fresh Docker commands below remain required before push.
+For `weighted_score` callback capacity and overflow, run `python3 -m pytest -q tests/test_rustic_interpreter.py -k 'weighted_callback_array_slots or weighted_score_overflow or c_api_contract'`; the full host, report, lint and fresh Docker commands below remain required before push.
 The `top_sum` overflow work package adds `python3 -m pytest -q tests/test_rustic_interpreter.py -k 'top_sum_overflow or c_api_contract'` to the focused C-host matrix; the full host, report, lint and fresh Docker commands below remain required before push.
 
 ```bash
