@@ -508,6 +508,15 @@ static struct Value parse_if_expression(struct Parser *parser) {
         parser->status = RUSTIC_ERR_EXPECTED_IDENTIFIER;
         return integer_value(0);
     }
+    if (parser->loop_control != LOOP_CONTROL_NONE) {
+        size_t byte;
+        /* The surrounding skip helpers already charge whitespace and braces. */
+        for (byte = 0; byte < sizeof("else") - 1; byte++) {
+            if (!consume_step(parser)) {
+                return integer_value(0);
+            }
+        }
+    }
     parser->cursor += 4;
 
     if (condition == 0) {

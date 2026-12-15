@@ -371,6 +371,27 @@ int main(void) {
     if (rustic_eval_expression("let x=3; while 1 { x=({ break; }); 9; }; x", &out) != RUSTIC_OK || out != 3) {
         return 96;
     }
+    {
+        char skipped[640];
+        /* Four reached statements plus the 508-byte remainder " else { ...0};"
+         * use exactly 512 steps. The outer closing brace terminates the scan. */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%498s0};}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 7) {
+            fputs("skipped else must fit at exactly 512 steps\n", stderr);
+            return 97;
+        }
+        written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%499s0};}", "");
+        out = 42;
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
+            fputs("skipped else must charge its keyword and preserve output on exhaustion\n", stderr);
+            return 98;
+        }
+    }
+    if (rustic_eval_expression("if 1 {7} else {1/0}", &out) != RUSTIC_OK || out != 7) {
+        return 99;
+    }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
 }
