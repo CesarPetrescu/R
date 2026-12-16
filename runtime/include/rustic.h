@@ -83,8 +83,9 @@ typedef enum RusticStatus {
  * factors; exceeding it reports STEP_LIMIT_EXCEEDED (also used for the
  * independent 512-step execution budget).
  * Scanning the unreachable remainder of a loop body after break/continue
- * charges one budget step per source byte (including selected match/if paths
- * and their intervening whitespace).
+ * charges one budget step per source byte, including nested closing braces,
+ * selected match/if paths and whitespace, up to but not including the
+ * active loop body's closing brace.
  * A NULL source or output pointer reports INVALID_ARGUMENT before parsing.
  * On any error, a non-NULL *out_value is left unchanged. */
 RusticStatus rustic_eval_expression(const char *source, long *out_value);

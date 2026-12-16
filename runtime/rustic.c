@@ -454,7 +454,7 @@ static int skip_block(struct Parser *parser) {
     return 0;
 }
 
-static struct Value parse_block_expression(struct Parser *parser) {
+static struct Value parse_block_expression(struct Parser *parser, int is_loop_body) {
     struct Value value = integer_value(0);
 
     skip_spaces(parser);
@@ -476,6 +476,12 @@ static struct Value parse_block_expression(struct Parser *parser) {
         pop_scope(parser);
         return integer_value(0);
     }
+    /* The sequence scanner stops before this delimiter. For a nested block
+     * it is still part of the enclosing loop's unreachable suffix. */
+    if (!is_loop_body && parser->loop_control != LOOP_CONTROL_NONE && !consume_step(parser)) {
+        pop_scope(parser);
+        return integer_value(0);
+    }
     parser->cursor++;
     pop_scope_preserving_value(parser, &value);
     return value;
@@ -493,7 +499,7 @@ static struct Value parse_if_expression(struct Parser *parser) {
     }
 
     if (condition != 0) {
-        value = parse_block_expression(parser);
+        value = parse_block_expression(parser, 0);
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
@@ -520,7 +526,7 @@ static struct Value parse_if_expression(struct Parser *parser) {
     parser->cursor += 4;
 
     if (condition == 0) {
-        value = parse_block_expression(parser);
+        value = parse_block_expression(parser, 0);
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
@@ -756,7 +762,7 @@ static struct Value parse_while_statement(struct Parser *parser) {
         }
 
         parser->loop_depth++;
-        value = parse_block_expression(parser);
+        value = parse_block_expression(parser, 1);
         parser->loop_depth--;
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
@@ -1060,7 +1066,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     }
 
     if (*parser->cursor == '{') {
-        return parse_index_postfix(parser, parse_block_expression(parser));
+        return parse_index_postfix(parser, parse_block_expression(parser, 0));
     }
 
     if (cursor_starts_keyword(parser, "if")) {

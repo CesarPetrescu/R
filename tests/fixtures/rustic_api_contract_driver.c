@@ -373,15 +373,15 @@ int main(void) {
     }
     {
         char skipped[640];
-        /* Four reached statements plus the 508-byte remainder " else { ...0};"
-         * use exactly 512 steps. The outer closing brace terminates the scan. */
-        int written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%498s0};}", "");
+        /* Four reached statements plus the 508-byte remainder "} else { ...0};"
+         * use exactly 512 steps. Only the loop body's closing brace is free. */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%497s0};}", "");
         if (written < 0 || (size_t)written >= sizeof(skipped) ||
                 rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 7) {
             fputs("skipped else must fit at exactly 512 steps\n", stderr);
             return 97;
         }
-        written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%499s0};}", "");
+        written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%498s0};}", "");
         out = 42;
         if (written < 0 || (size_t)written >= sizeof(skipped) ||
                 rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
@@ -391,6 +391,56 @@ int main(void) {
     }
     if (rustic_eval_expression("if 1 {7} else {1/0}", &out) != RUSTIC_OK || out != 7) {
         return 99;
+    }
+    {
+        char skipped[640];
+        /* Four reached statements, padding, the inner '}' and its ';'. */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7;{break;%506s};}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 7) {
+            fputs("nested break suffix must fit at exactly 512 steps\n", stderr);
+            return 100;
+        }
+        written = snprintf(skipped, sizeof(skipped), "while 1 {7;{break;%507s};}", "");
+        out = 42;
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
+            fputs("nested closing brace must charge a step after break\n", stderr);
+            return 101;
+        }
+    }
+    {
+        char skipped[640];
+        /* Five reached statements, padding, the inner '}' and its ';'.
+         * The next condition is false and the skipped body adds no steps. */
+        int written = snprintf(skipped, sizeof(skipped),
+                "let i=0;while !i{i=1;{continue;%505s};}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 1) {
+            fputs("nested continue suffix must fit at exactly 512 steps\n", stderr);
+            return 102;
+        }
+        written = snprintf(skipped, sizeof(skipped),
+                "let i=0;while !i{i=1;{continue;%506s};}", "");
+        out = 42;
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
+            fputs("nested closing brace must charge a step after continue\n", stderr);
+            return 103;
+        }
+    }
+    {
+        char skipped[640];
+        /* Three reached statements; the direct loop-body terminator is not charged. */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7;break;%509s}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 7) {
+            fputs("a direct break must not charge the loop-body terminator\n", stderr);
+            return 104;
+        }
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 105;
     }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
