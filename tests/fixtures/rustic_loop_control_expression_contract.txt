@@ -17,3 +17,24 @@ let n=0;while n<65{n=n+1;[{continue;}];};n => 65
 while 1 { let x={ break; }; { 7 }; 1 => error:expected closing brace
 let n=0; while n<2 { n=n+1; while 1 { 7; break; }; }; n => 2
 while 1 { 7; 3 + { break; }; } => 7
+# Standalone blocks forward a completed integer, not an implicit zero or a partial operand.
+while 1 { 7; { 5; break; }; } => 5
+while 1 { 7; { 0; break; }; } => 0
+while 1 { 7; { let n=5; break; }; } => 7
+while 1 { 7; { 5; { break; }; }; } => 5
+while 1 { 7; 3 + { 5; break; }; } => 7
+while 1 { 7; { 5; break; } + 1 / 0; } => 7
+while 1 { 7; { 5; break; }[1 / 0]; } => 7
+let i=0; while i<1 { i=i+1; { 5; continue; }; } => 5
+# Branches and parentheses can forward a completed scalar, not a pending computation.
+while 1 { 7; if 1 { 5; break; } else { 9 }; } => 5
+while 1 { 7; if 0 { 9 } else { 0; break; }; } => 0
+while 1 { 7; if { 5; break; } { 8 } else { 9 }; } => 7
+while 1 { 7; match 2 { 2 => { 5; break; }, _ => 1 / 0 }; } => 5
+while 1 { 7; match 2 { 2 => { 0; break; } }; } => 0
+while 1 { 7; match 2 { 2 => { 5; break; } + 1 / 0 }; } => 7
+while 1 { 7; match { 5; break; } { 5 => 9 }; } => 7
+while 1 { 7; (({ 5; break; })); } => 5
+while 1 { 7; ({ 5; break; } + 1 / 0); } => 7
+while 1 { 7; ({ 5; break; }) || 1 / 0; } => 7
+while 1 { 7; { 5; break; } } => 5

@@ -442,6 +442,25 @@ int main(void) {
     if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
         return 105;
     }
+    {
+        char skipped[640];
+        /* Five reached statements, the inner '}', and the suffix " ) );". */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7;(({5;break;}%501s ) );}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 5) {
+            fputs("grouped loop result must survive at exactly 512 steps\n", stderr);
+            return 106;
+        }
+        written = snprintf(skipped, sizeof(skipped), "while 1 {7;(({5;break;}%502s ) );}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 5) {
+            fputs("grouping delimiters and spaces must charge the suffix budget\n", stderr);
+            return 107;
+        }
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 108;
+    }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
 }

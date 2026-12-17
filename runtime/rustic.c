@@ -21,6 +21,7 @@ enum ValueKind {
     VALUE_INTEGER,
     VALUE_FUNCTION,
     VALUE_ARRAY,
+    VALUE_LOOP_RESULT, /* Completed scalar carried during a pending transfer. */
 };
 
 struct Value {
@@ -698,6 +699,11 @@ static struct Value parse_match_expression(struct Parser *parser) {
             return integer_value(0);
         }
         if (parser->loop_control != LOOP_CONTROL_NONE) {
+            /* Only a completed scalar at the end of the selected arm can
+             * pass through the match. A pending arm operation cannot. */
+            if (value.kind == VALUE_LOOP_RESULT && *parser->cursor != ',' && *parser->cursor != '}') {
+                value = integer_value(0);
+            }
             skipped_depth = 0;
             while (*parser->cursor != '\0') {
                 if (!consume_step(parser)) {
@@ -766,6 +772,9 @@ static struct Value parse_while_statement(struct Parser *parser) {
         parser->loop_depth--;
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
+        }
+        if (value.kind == VALUE_LOOP_RESULT) {
+            value.kind = VALUE_INTEGER;
         }
         if (parser->loop_control == LOOP_CONTROL_BREAK) {
             parser->loop_control = LOOP_CONTROL_NONE;
@@ -1085,6 +1094,13 @@ static struct Value parse_factor_impl(struct Parser *parser) {
         parser->cursor++;
         value = parse_expression(parser);
         if (!evaluating(parser)) {
+            /* A grouping may forward a completed scalar without evaluating
+             * anything else. The closing parenthesis is still a suffix byte. */
+            if (parser->status == RUSTIC_OK && value.kind == VALUE_LOOP_RESULT &&
+                skip_spaces_after_loop_control(parser) && *parser->cursor == ')' && consume_step(parser)) {
+                parser->cursor++;
+                return value;
+            }
             return integer_value(0);
         }
         skip_spaces(parser);
@@ -6416,9 +6432,13 @@ static int skip_to_sequence_terminator(struct Parser *parser, char terminator) {
     return 0;
 }
 
-static struct Value finish_loop_transfer(struct Parser *parser, char terminator, struct Value last_value) {
+static struct Value finish_loop_transfer(struct Parser *parser, char terminator,
+                                         struct Value last_value, int saw_value) {
     if (parser->status != RUSTIC_OK || !skip_to_sequence_terminator(parser, terminator)) {
         return integer_value(0);
+    }
+    if (saw_value && last_value.kind == VALUE_INTEGER) {
+        last_value.kind = VALUE_LOOP_RESULT;
     }
     return last_value;
 }
@@ -6454,7 +6474,7 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
         if (cursor_starts_keyword(parser, "let")) {
             parse_let_statement(parser);
             if (parser->loop_control != LOOP_CONTROL_NONE) {
-                return finish_loop_transfer(parser, terminator, value);
+                return finish_loop_transfer(parser, terminator, value, saw_value);
             }
             saw_statement = 1;
             continue;
@@ -6472,7 +6492,7 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
                 return integer_value(0);
             }
             if (parser->loop_control != LOOP_CONTROL_NONE) {
-                return finish_loop_transfer(parser, terminator, value);
+                return finish_loop_transfer(parser, terminator, value, saw_value);
             }
             value = statement_value;
             saw_statement = 1;
@@ -6491,12 +6511,12 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
 
         if (cursor_starts_keyword(parser, "break")) {
             parse_loop_control_statement(parser, LOOP_CONTROL_BREAK);
-            return finish_loop_transfer(parser, terminator, value);
+            return finish_loop_transfer(parser, terminator, value, saw_value);
         }
 
         if (cursor_starts_keyword(parser, "continue")) {
             parse_loop_control_statement(parser, LOOP_CONTROL_CONTINUE);
-            return finish_loop_transfer(parser, terminator, value);
+            return finish_loop_transfer(parser, terminator, value, saw_value);
         }
 
         if (parse_assignment_statement(parser, &statement_value)) {
@@ -6504,7 +6524,7 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
                 return integer_value(0);
             }
             if (parser->loop_control != LOOP_CONTROL_NONE) {
-                return finish_loop_transfer(parser, terminator, value);
+                return finish_loop_transfer(parser, terminator, value, saw_value);
             }
             value = statement_value;
             saw_statement = 1;
@@ -6526,7 +6546,15 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
             return integer_value(0);
         }
         if (parser->loop_control != LOOP_CONTROL_NONE) {
-            return finish_loop_transfer(parser, terminator, value);
+            /* Accept the scalar only from a standalone statement, not from
+             * the left side of a pending operator or postfix. */
+            if (statement_value.kind == VALUE_LOOP_RESULT &&
+                skip_spaces_after_loop_control(parser) &&
+                (*parser->cursor == ';' || *parser->cursor == terminator)) {
+                value = integer_value(statement_value.integer);
+                saw_value = 1;
+            }
+            return finish_loop_transfer(parser, terminator, value, saw_value);
         }
         value = statement_value;
         saw_statement = 1;

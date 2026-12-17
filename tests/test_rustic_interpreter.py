@@ -1710,7 +1710,7 @@ def test_c_hosted_rustic_interpreter_loop_control_abandons_nested_expressions(tm
     fixture = ROOT / "tests" / "fixtures" / "rustic_loop_control_expression_contract.txt"
     cases = [line.rsplit(" => ", 1) for line in fixture.read_text().splitlines()
              if line and not line.startswith("#")]
-    assert len(cases) == 18
+    assert len(cases) == 37
     for source, expected in cases:
         result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
         if expected.startswith("error:"):
