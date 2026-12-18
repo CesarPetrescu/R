@@ -38,3 +38,12 @@ while 1 { 7; (({ 5; break; })); } => 5
 while 1 { 7; ({ 5; break; } + 1 / 0); } => 7
 while 1 { 7; ({ 5; break; }) || 1 / 0; } => 7
 while 1 { 7; { 5; break; } } => 5
+# Transparent statements also forward arrays and function references without reviving stale handles.
+let a=[5]; sum({while 1{{a;break;};}}) => 5
+sum({while 1{7;((match 2{2=>{let unused=[99];let a=[5,7];a;break;},_=>1/0}));}}) => 12
+let i=0; let skips=0; let a=[5]; sum({while !i{i=1;if i{a;continue;}else{1/0};skips=1;}})+skips => 5
+let a=[5]; let b=[9]; sum({while 1{b;{a;break;}[1/0];}}) => 9
+fn f(x){x+1}; let g={while 1{if 1{f;break;}else{0};}}; sum(map([1,2],g)) => 5
+fn f(){5}; let g={while 1{((match 2{2=>{f;break;}}));}}; (g == f)*10 + g() => 15
+fn f(){5}; let g={while 1{f;{fn inner(){9};inner;break;}+1/0;}}; g() => 5
+let g={while 1{{fn f(){5};f;break;};}}; fn h(){9}; g() => error:undefined identifier

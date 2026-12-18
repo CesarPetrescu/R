@@ -21,11 +21,12 @@ enum ValueKind {
     VALUE_INTEGER,
     VALUE_FUNCTION,
     VALUE_ARRAY,
-    VALUE_LOOP_RESULT, /* Completed scalar carried during a pending transfer. */
 };
 
 struct Value {
     enum ValueKind kind;
+    /* A completed nested result, not an operand of an unfinished expression. */
+    int completed_before_transfer;
     long integer;
     size_t function_index;
     size_t function_id;
@@ -92,6 +93,7 @@ static struct Value integer_value(long integer) {
     value.function_id = 0;
     value.array_index = 0;
     value.array_id = 0;
+    value.completed_before_transfer = 0;
     return value;
 }
 
@@ -104,6 +106,7 @@ static struct Value function_value(size_t function_index, size_t function_id) {
     value.function_id = function_id;
     value.array_index = 0;
     value.array_id = 0;
+    value.completed_before_transfer = 0;
     return value;
 }
 
@@ -116,6 +119,7 @@ static struct Value array_value(size_t array_index, size_t array_id) {
     value.function_id = 0;
     value.array_index = array_index;
     value.array_id = array_id;
+    value.completed_before_transfer = 0;
     return value;
 }
 
@@ -699,9 +703,9 @@ static struct Value parse_match_expression(struct Parser *parser) {
             return integer_value(0);
         }
         if (parser->loop_control != LOOP_CONTROL_NONE) {
-            /* Only a completed scalar at the end of the selected arm can
+            /* Only a completed value at the end of the selected arm can
              * pass through the match. A pending arm operation cannot. */
-            if (value.kind == VALUE_LOOP_RESULT && *parser->cursor != ',' && *parser->cursor != '}') {
+            if (value.completed_before_transfer && *parser->cursor != ',' && *parser->cursor != '}') {
                 value = integer_value(0);
             }
             skipped_depth = 0;
@@ -773,9 +777,7 @@ static struct Value parse_while_statement(struct Parser *parser) {
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
-        if (value.kind == VALUE_LOOP_RESULT) {
-            value.kind = VALUE_INTEGER;
-        }
+        value.completed_before_transfer = 0;
         if (parser->loop_control == LOOP_CONTROL_BREAK) {
             parser->loop_control = LOOP_CONTROL_NONE;
             return value;
@@ -1094,9 +1096,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
         parser->cursor++;
         value = parse_expression(parser);
         if (!evaluating(parser)) {
-            /* A grouping may forward a completed scalar without evaluating
+            /* A grouping may forward a completed value without evaluating
              * anything else. The closing parenthesis is still a suffix byte. */
-            if (parser->status == RUSTIC_OK && value.kind == VALUE_LOOP_RESULT &&
+            if (parser->status == RUSTIC_OK && value.completed_before_transfer &&
                 skip_spaces_after_loop_control(parser) && *parser->cursor == ')' && consume_step(parser)) {
                 parser->cursor++;
                 return value;
@@ -6437,9 +6439,7 @@ static struct Value finish_loop_transfer(struct Parser *parser, char terminator,
     if (parser->status != RUSTIC_OK || !skip_to_sequence_terminator(parser, terminator)) {
         return integer_value(0);
     }
-    if (saw_value && last_value.kind == VALUE_INTEGER) {
-        last_value.kind = VALUE_LOOP_RESULT;
-    }
+    last_value.completed_before_transfer = saw_value;
     return last_value;
 }
 
@@ -6546,12 +6546,12 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
             return integer_value(0);
         }
         if (parser->loop_control != LOOP_CONTROL_NONE) {
-            /* Accept the scalar only from a standalone statement, not from
+            /* Accept the value only from a standalone statement, not from
              * the left side of a pending operator or postfix. */
-            if (statement_value.kind == VALUE_LOOP_RESULT &&
+            if (statement_value.completed_before_transfer &&
                 skip_spaces_after_loop_control(parser) &&
                 (*parser->cursor == ';' || *parser->cursor == terminator)) {
-                value = integer_value(statement_value.integer);
+                value = statement_value;
                 saw_value = 1;
             }
             return finish_loop_transfer(parser, terminator, value, saw_value);

@@ -461,6 +461,31 @@ int main(void) {
     if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
         return 108;
     }
+    {
+        char skipped[640];
+        /* Seven reached steps, the inner '}', and the suffix " ) );". */
+        const char *grouped = "sum({while 1{7;(({let a=[5];a;break;}%*s ) );}})";
+        int written = snprintf(skipped, sizeof(skipped), grouped, 499, "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 5) {
+            fputs("grouped array loop result must survive at exactly 512 steps\n", stderr);
+            return 109;
+        }
+        written = snprintf(skipped, sizeof(skipped), grouped, 500, "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 5) {
+            fputs("grouped array loop result must charge the full suffix\n", stderr);
+            return 110;
+        }
+    }
+    if (rustic_eval_expression("let g={while 1{{fn f(){5};f;break;};}}; fn h(){9}; g()", &out) !=
+            RUSTIC_ERR_UNDEFINED_IDENTIFIER || out != 5) {
+        fputs("forwarding a function must not revive an expired handle or write output\n", stderr);
+        return 111;
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 112;
+    }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
 }
