@@ -5,6 +5,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 ## Unreleased
 
 - Rustic now resolves names to the nearest active binding or function. A nested function can hide an outer binding in a call or callback expression, and assignments cannot accidentally write through the shadowing function to the outer binding.
+- Rustic `match` arms can now group integer literals with `|`, sharing one arm body while preserving lazy evaluation, duplicate-pattern diagnostics and bounded traversal.
 - Added `threshold_run_signal_density_ratio(array, min, max)` and `outlier_run_signal_density_ratio(array, min, max)` normalized threshold-run contrast helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
 - Added `threshold_run_signal_density_delta(array, min, max)` and `outlier_run_signal_density_delta(array, min, max)` normalized threshold-run balance helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
 - Added `count(array, value)` value-frequency helper support to the C-hosted Rustic interpreter, with loop-built, rebuilt, and function-returned collection showcase fixtures plus non-array, non-integer, and wrong-argument diagnostics.
