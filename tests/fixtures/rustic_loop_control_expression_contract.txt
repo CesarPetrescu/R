@@ -1,0 +1,49 @@
+# Selected loop transfers discard in-progress expressions, not completed effects.
+let x=3; while 1 { x=({ break; } + (1 / 0)); }; x => 3
+let x=3; while 1 { x=-{ x=4; break; } + (1 / 0); }; x => 4
+let x=3; while 1 { x=len([0], { break; }, 1 / 0); }; x => 3
+let x=3; fn f(n){ x=n; 1 / 0 }; while 1 { x=f({ break; }); }; x => 3
+let x=3; while 1 { x=[{ break; }, 1 / 0][0]; }; x => 3
+let x=3; while 1 { x=[1][{ break; }][1 / 0]; }; x => 3
+let x=3; while 1 { x={ break; }[1 / 0]; }; x => 3
+let xs=[3]; while 1 { xs[{ break; }]=1 / 0; }; xs[0] => 3
+let xs=[3]; while 1 { xs[0]={ break; }; }; xs[0] => 3
+let x=3; while 1 { if { break; } { x=9; } else { x=8; }; }; x => 3
+let x=3; while 1 { match { break; } { _ => { x=9; } }; }; x => 3
+let x=3; while 1 { while { break; } { x=9; }; x=8; }; x => 3
+let x=3; while 1 { x=if 0 && { break; } { 99 } else { 4 }; break; }; x => 4
+let x=3; while 1 { x={ 1 / 0; break; }; }; x => error:division by zero
+let n=0;while n<65{n=n+1;[{continue;}];};n => 65
+while 1 { let x={ break; }; { 7 }; 1 => error:expected closing brace
+let n=0; while n<2 { n=n+1; while 1 { 7; break; }; }; n => 2
+while 1 { 7; 3 + { break; }; } => 7
+# Standalone blocks forward a completed integer, not an implicit zero or a partial operand.
+while 1 { 7; { 5; break; }; } => 5
+while 1 { 7; { 0; break; }; } => 0
+while 1 { 7; { let n=5; break; }; } => 7
+while 1 { 7; { 5; { break; }; }; } => 5
+while 1 { 7; 3 + { 5; break; }; } => 7
+while 1 { 7; { 5; break; } + 1 / 0; } => 7
+while 1 { 7; { 5; break; }[1 / 0]; } => 7
+let i=0; while i<1 { i=i+1; { 5; continue; }; } => 5
+# Branches and parentheses can forward a completed scalar, not a pending computation.
+while 1 { 7; if 1 { 5; break; } else { 9 }; } => 5
+while 1 { 7; if 0 { 9 } else { 0; break; }; } => 0
+while 1 { 7; if { 5; break; } { 8 } else { 9 }; } => 7
+while 1 { 7; match 2 { 2 => { 5; break; }, _ => 1 / 0 }; } => 5
+while 1 { 7; match 2 { 2 => { 0; break; } }; } => 0
+while 1 { 7; match 2 { 2 => { 5; break; } + 1 / 0 }; } => 7
+while 1 { 7; match { 5; break; } { 5 => 9 }; } => 7
+while 1 { 7; (({ 5; break; })); } => 5
+while 1 { 7; ({ 5; break; } + 1 / 0); } => 7
+while 1 { 7; ({ 5; break; }) || 1 / 0; } => 7
+while 1 { 7; { 5; break; } } => 5
+# Transparent statements also forward arrays and function references without reviving stale handles.
+let a=[5]; sum({while 1{{a;break;};}}) => 5
+sum({while 1{7;((match 2{2=>{let unused=[99];let a=[5,7];a;break;},_=>1/0}));}}) => 12
+let i=0; let skips=0; let a=[5]; sum({while !i{i=1;if i{a;continue;}else{1/0};skips=1;}})+skips => 5
+let a=[5]; let b=[9]; sum({while 1{b;{a;break;}[1/0];}}) => 9
+fn f(x){x+1}; let g={while 1{if 1{f;break;}else{0};}}; sum(map([1,2],g)) => 5
+fn f(){5}; let g={while 1{((match 2{2=>{f;break;}}));}}; (g == f)*10 + g() => 15
+fn f(){5}; let g={while 1{f;{fn inner(){9};inner;break;}+1/0;}}; g() => 5
+let g={while 1{{fn f(){5};f;break;};}}; fn h(){9}; g() => error:undefined identifier

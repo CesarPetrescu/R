@@ -25,6 +25,8 @@ enum ValueKind {
 
 struct Value {
     enum ValueKind kind;
+    /* A completed nested result, not an operand of an unfinished expression. */
+    int completed_before_transfer;
     long integer;
     size_t function_index;
     size_t function_id;
@@ -91,6 +93,7 @@ static struct Value integer_value(long integer) {
     value.function_id = 0;
     value.array_index = 0;
     value.array_id = 0;
+    value.completed_before_transfer = 0;
     return value;
 }
 
@@ -103,6 +106,7 @@ static struct Value function_value(size_t function_index, size_t function_id) {
     value.function_id = function_id;
     value.array_index = 0;
     value.array_id = 0;
+    value.completed_before_transfer = 0;
     return value;
 }
 
@@ -115,6 +119,7 @@ static struct Value array_value(size_t array_index, size_t array_id) {
     value.function_id = 0;
     value.array_index = array_index;
     value.array_id = array_id;
+    value.completed_before_transfer = 0;
     return value;
 }
 
@@ -134,6 +139,11 @@ static int consume_step(struct Parser *parser) {
     }
     parser->steps_remaining--;
     return 1;
+}
+
+/* A selected break/continue is not an error, but no pending operand can finish. */
+static int evaluating(const struct Parser *parser) {
+    return parser->status == RUSTIC_OK && parser->loop_control == LOOP_CONTROL_NONE;
 }
 
 static void skip_spaces(struct Parser *parser) {
@@ -449,7 +459,7 @@ static int skip_block(struct Parser *parser) {
     return 0;
 }
 
-static struct Value parse_block_expression(struct Parser *parser) {
+static struct Value parse_block_expression(struct Parser *parser, int is_loop_body) {
     struct Value value = integer_value(0);
 
     skip_spaces(parser);
@@ -471,6 +481,12 @@ static struct Value parse_block_expression(struct Parser *parser) {
         pop_scope(parser);
         return integer_value(0);
     }
+    /* The sequence scanner stops before this delimiter. For a nested block
+     * it is still part of the enclosing loop's unreachable suffix. */
+    if (!is_loop_body && parser->loop_control != LOOP_CONTROL_NONE && !consume_step(parser)) {
+        pop_scope(parser);
+        return integer_value(0);
+    }
     parser->cursor++;
     pop_scope_preserving_value(parser, &value);
     return value;
@@ -483,12 +499,12 @@ static struct Value parse_if_expression(struct Parser *parser) {
 
     parser->cursor += 2;
     condition_value = parse_expression(parser);
-    if (parser->status != RUSTIC_OK || !value_as_integer(parser, condition_value, &condition)) {
+    if (!evaluating(parser) || !value_as_integer(parser, condition_value, &condition)) {
         return integer_value(0);
     }
 
     if (condition != 0) {
-        value = parse_block_expression(parser);
+        value = parse_block_expression(parser, 0);
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
@@ -503,10 +519,19 @@ static struct Value parse_if_expression(struct Parser *parser) {
         parser->status = RUSTIC_ERR_EXPECTED_IDENTIFIER;
         return integer_value(0);
     }
+    if (parser->loop_control != LOOP_CONTROL_NONE) {
+        size_t byte;
+        /* The surrounding skip helpers already charge whitespace and braces. */
+        for (byte = 0; byte < sizeof("else") - 1; byte++) {
+            if (!consume_step(parser)) {
+                return integer_value(0);
+            }
+        }
+    }
     parser->cursor += 4;
 
     if (condition == 0) {
-        value = parse_block_expression(parser);
+        value = parse_block_expression(parser, 0);
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
@@ -620,7 +645,7 @@ static struct Value parse_match_expression(struct Parser *parser) {
 
     parser->cursor += 5;
     scrutinee_value = parse_expression(parser);
-    if (parser->status != RUSTIC_OK || !value_as_integer(parser, scrutinee_value, &scrutinee)) {
+    if (!evaluating(parser) || !value_as_integer(parser, scrutinee_value, &scrutinee)) {
         return integer_value(0);
     }
 
@@ -678,6 +703,11 @@ static struct Value parse_match_expression(struct Parser *parser) {
             return integer_value(0);
         }
         if (parser->loop_control != LOOP_CONTROL_NONE) {
+            /* Only a completed value at the end of the selected arm can
+             * pass through the match. A pending arm operation cannot. */
+            if (value.completed_before_transfer && *parser->cursor != ',' && *parser->cursor != '}') {
+                value = integer_value(0);
+            }
             skipped_depth = 0;
             while (*parser->cursor != '\0') {
                 if (!consume_step(parser)) {
@@ -724,6 +754,10 @@ static struct Value parse_while_statement(struct Parser *parser) {
         parser->cursor = condition_start;
         condition_array_count = parser->array_count;
         condition_value = parse_expression(parser);
+        if (parser->status == RUSTIC_OK && parser->loop_control != LOOP_CONTROL_NONE) {
+            /* This transfers out of an enclosing loop body, not this condition. */
+            return integer_value(0);
+        }
         if (parser->status != RUSTIC_OK || !value_as_integer(parser, condition_value, &condition)) {
             parser->array_count = condition_array_count;
             return integer_value(0);
@@ -738,11 +772,12 @@ static struct Value parse_while_statement(struct Parser *parser) {
         }
 
         parser->loop_depth++;
-        value = parse_block_expression(parser);
+        value = parse_block_expression(parser, 1);
         parser->loop_depth--;
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
+        value.completed_before_transfer = 0;
         if (parser->loop_control == LOOP_CONTROL_BREAK) {
             parser->loop_control = LOOP_CONTROL_NONE;
             return value;
@@ -760,10 +795,8 @@ static struct Value parse_index_postfix(struct Parser *parser, struct Value valu
     struct Value index_value;
     long index;
 
-    while (parser->status == RUSTIC_OK) {
-        if (!skip_spaces_after_loop_control(parser)) {
-            return integer_value(0);
-        }
+    while (evaluating(parser)) {
+        skip_spaces(parser);
         if (*parser->cursor != '[') {
             return value;
         }
@@ -793,7 +826,7 @@ static struct Value parse_index_postfix(struct Parser *parser, struct Value valu
         } else {
             index_value = parse_expression(parser);
         }
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, index_value, &index)) {
+        if (!evaluating(parser) || !value_as_integer(parser, index_value, &index)) {
             return integer_value(0);
         }
         skip_spaces(parser);
@@ -852,6 +885,11 @@ static struct Value parse_array_literal(struct Parser *parser) {
             array = array_by_id(parser, array_id, &array_index);
             if (array == NULL) {
                 parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
+                return integer_value(0);
+            }
+            if (parser->loop_control != LOOP_CONTROL_NONE) {
+                /* Permit scope exit to reclaim the abandoned literal. */
+                array->under_construction = 0;
                 return integer_value(0);
             }
             if (parser->status != RUSTIC_OK || !value_as_integer(parser, element_value, &element)) {
@@ -1025,7 +1063,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     if (*parser->cursor == '!' || *parser->cursor == '-') {
         char operator = *parser->cursor++;
         value = parse_factor(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, value, &integer)) {
+        if (!evaluating(parser) || !value_as_integer(parser, value, &integer)) {
             return integer_value(0);
         }
         if (operator == '!') {
@@ -1039,7 +1077,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     }
 
     if (*parser->cursor == '{') {
-        return parse_index_postfix(parser, parse_block_expression(parser));
+        return parse_index_postfix(parser, parse_block_expression(parser, 0));
     }
 
     if (cursor_starts_keyword(parser, "if")) {
@@ -1057,7 +1095,14 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     if (*parser->cursor == '(') {
         parser->cursor++;
         value = parse_expression(parser);
-        if (parser->status != RUSTIC_OK) {
+        if (!evaluating(parser)) {
+            /* A grouping may forward a completed value without evaluating
+             * anything else. The closing parenthesis is still a suffix byte. */
+            if (parser->status == RUSTIC_OK && value.completed_before_transfer &&
+                skip_spaces_after_loop_control(parser) && *parser->cursor == ')' && consume_step(parser)) {
+                parser->cursor++;
+                return value;
+            }
             return integer_value(0);
         }
         skip_spaces(parser);
@@ -1119,7 +1164,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                         parser->array_root_count = saved_array_root_count;
                     }
                     argument_count++;
-                    if (parser->status != RUSTIC_OK) {
+                    if (!evaluating(parser)) {
                         return integer_value(0);
                     }
                     skip_spaces(parser);
@@ -5347,7 +5392,7 @@ static struct Value parse_term(struct Parser *parser) {
     long right;
     struct Value value = parse_factor(parser);
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (*parser->cursor != '*' && *parser->cursor != '/' && *parser->cursor != '%') {
             return value;
@@ -5358,7 +5403,7 @@ static struct Value parse_term(struct Parser *parser) {
         if (*parser->cursor == '*') {
             parser->cursor++;
             value = parse_factor(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, value, &right)) {
                 return integer_value(0);
             }
             if ((left > 0 && right > 0 && left > LONG_MAX / right) ||
@@ -5375,7 +5420,7 @@ static struct Value parse_term(struct Parser *parser) {
         if (*parser->cursor == '/') {
             parser->cursor++;
             value = parse_factor(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, value, &right)) {
                 return integer_value(0);
             }
             if (right == 0) {
@@ -5392,7 +5437,7 @@ static struct Value parse_term(struct Parser *parser) {
 
         parser->cursor++;
         value = parse_factor(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, value, &right)) {
+        if (!evaluating(parser) || !value_as_integer(parser, value, &right)) {
             return integer_value(0);
         }
         if (right == 0) {
@@ -5415,7 +5460,7 @@ static struct Value parse_additive_expression(struct Parser *parser) {
     struct Value value = parse_term(parser);
     struct Value right_value;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (*parser->cursor == '+') {
             if (!value_as_integer(parser, value, &left)) {
@@ -5423,7 +5468,7 @@ static struct Value parse_additive_expression(struct Parser *parser) {
             }
             parser->cursor++;
             right_value = parse_term(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
                 return integer_value(0);
             }
             if ((right > 0 && left > LONG_MAX - right) ||
@@ -5438,7 +5483,7 @@ static struct Value parse_additive_expression(struct Parser *parser) {
             }
             parser->cursor++;
             right_value = parse_term(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
                 return integer_value(0);
             }
             if ((right < 0 && left > LONG_MAX + right) ||
@@ -5464,7 +5509,7 @@ static struct Value parse_shift_expression(struct Parser *parser) {
     long left;
     long right;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (parser->cursor[0] != '<' || parser->cursor[1] != '<') {
             return value;
@@ -5474,7 +5519,7 @@ static struct Value parse_shift_expression(struct Parser *parser) {
         }
         parser->cursor += 2;
         right_value = parse_additive_expression(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+        if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
             return integer_value(0);
         }
         if (left < 0 || right < 0 || right >= (long)(sizeof(long) * CHAR_BIT - 1) ||
@@ -5493,7 +5538,7 @@ static struct Value parse_bitwise_and_expression(struct Parser *parser) {
     long left;
     long right;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (*parser->cursor != '&' || parser->cursor[1] == '&') {
             return value;
@@ -5503,7 +5548,7 @@ static struct Value parse_bitwise_and_expression(struct Parser *parser) {
         }
         parser->cursor++;
         right_value = parse_shift_expression(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+        if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
             return integer_value(0);
         }
         value = integer_value(left & right);
@@ -5517,7 +5562,7 @@ static struct Value parse_bitwise_xor_expression(struct Parser *parser) {
     long left;
     long right;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (*parser->cursor != '^') {
             return value;
@@ -5527,7 +5572,7 @@ static struct Value parse_bitwise_xor_expression(struct Parser *parser) {
         }
         parser->cursor++;
         right_value = parse_bitwise_and_expression(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+        if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
             return integer_value(0);
         }
         value = integer_value(left ^ right);
@@ -5541,7 +5586,7 @@ static struct Value parse_bitwise_or_expression(struct Parser *parser) {
     long left;
     long right;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (*parser->cursor != '|' || parser->cursor[1] == '|') {
             return value;
@@ -5551,7 +5596,7 @@ static struct Value parse_bitwise_or_expression(struct Parser *parser) {
         }
         parser->cursor++;
         right_value = parse_bitwise_xor_expression(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+        if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
             return integer_value(0);
         }
         value = integer_value(left | right);
@@ -5566,7 +5611,7 @@ static struct Value parse_comparison_expression(struct Parser *parser) {
     struct Value value = parse_bitwise_or_expression(parser);
     struct Value right_value;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (saw_comparison &&
             (*parser->cursor == '<' || *parser->cursor == '>' ||
@@ -5601,7 +5646,7 @@ static struct Value parse_comparison_expression(struct Parser *parser) {
             }
             parser->cursor += 2;
             right_value = parse_bitwise_or_expression(parser);
-            if (parser->status != RUSTIC_OK) {
+            if (!evaluating(parser)) {
                 return integer_value(0);
             }
             if (value.kind == VALUE_ARRAY) {
@@ -5634,7 +5679,7 @@ static struct Value parse_comparison_expression(struct Parser *parser) {
             }
             parser->cursor += 2;
             right_value = parse_bitwise_or_expression(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
                 return integer_value(0);
             }
             value = integer_value((left <= right) ? 1 : 0);
@@ -5644,7 +5689,7 @@ static struct Value parse_comparison_expression(struct Parser *parser) {
             }
             parser->cursor += 2;
             right_value = parse_bitwise_or_expression(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
                 return integer_value(0);
             }
             value = integer_value((left >= right) ? 1 : 0);
@@ -5654,7 +5699,7 @@ static struct Value parse_comparison_expression(struct Parser *parser) {
             }
             parser->cursor++;
             right_value = parse_bitwise_or_expression(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
                 return integer_value(0);
             }
             value = integer_value((left < right) ? 1 : 0);
@@ -5664,7 +5709,7 @@ static struct Value parse_comparison_expression(struct Parser *parser) {
             }
             parser->cursor++;
             right_value = parse_bitwise_or_expression(parser);
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+            if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
                 return integer_value(0);
             }
             value = integer_value((left > right) ? 1 : 0);
@@ -6014,7 +6059,7 @@ static struct Value parse_logical_and_expression(struct Parser *parser) {
     struct Value value = parse_comparison_expression(parser);
     struct Value right_value;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (parser->cursor[0] != '&' || parser->cursor[1] != '&') {
             if (*parser->cursor == '&') {
@@ -6037,7 +6082,7 @@ static struct Value parse_logical_and_expression(struct Parser *parser) {
         }
 
         right_value = parse_comparison_expression(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+        if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
             return integer_value(0);
         }
         value = integer_value(right != 0 ? 1 : 0);
@@ -6052,7 +6097,7 @@ static struct Value parse_expression(struct Parser *parser) {
     struct Value value = parse_logical_and_expression(parser);
     struct Value right_value;
 
-    while (parser->status == RUSTIC_OK) {
+    while (evaluating(parser)) {
         skip_spaces(parser);
         if (parser->cursor[0] != '|' || parser->cursor[1] != '|') {
             if (*parser->cursor == '|') {
@@ -6075,7 +6120,7 @@ static struct Value parse_expression(struct Parser *parser) {
         }
 
         right_value = parse_logical_and_expression(parser);
-        if (parser->status != RUSTIC_OK || !value_as_integer(parser, right_value, &right)) {
+        if (!evaluating(parser) || !value_as_integer(parser, right_value, &right)) {
             return integer_value(0);
         }
         value = integer_value(right != 0 ? 1 : 0);
@@ -6101,7 +6146,7 @@ static void parse_let_statement(struct Parser *parser) {
     parser->cursor++;
 
     value = parse_expression(parser);
-    if (parser->status != RUSTIC_OK) {
+    if (!evaluating(parser)) {
         return;
     }
 
@@ -6265,10 +6310,10 @@ static int parse_assignment_statement(struct Parser *parser, struct Value *out_v
             parser->array_roots = roots;
             parser->array_root_count = saved_count + 1;
             index_value = parse_expression(parser);
-            if (parser->status == RUSTIC_OK && !value_as_integer(parser, index_value, &index)) {
+            if (evaluating(parser) && !value_as_integer(parser, index_value, &index)) {
                 /* value_as_integer sets the diagnostic. */
             }
-            if (parser->status == RUSTIC_OK) {
+            if (evaluating(parser)) {
                 skip_spaces(parser);
                 if (*parser->cursor != ']') {
                     parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACKET;
@@ -6277,7 +6322,7 @@ static int parse_assignment_statement(struct Parser *parser, struct Value *out_v
                     skip_spaces(parser);
                     parser->cursor++;
                     value = parse_expression(parser);
-                    if (parser->status == RUSTIC_OK) {
+                    if (evaluating(parser)) {
                         value_as_integer(parser, value, &element);
                     }
                 }
@@ -6287,7 +6332,7 @@ static int parse_assignment_statement(struct Parser *parser, struct Value *out_v
             }
             parser->array_roots = saved_roots;
             parser->array_root_count = saved_count;
-            if (parser->status != RUSTIC_OK) {
+            if (!evaluating(parser)) {
                 return 1;
             }
             existing_value = roots[saved_count];
@@ -6329,7 +6374,7 @@ static int parse_assignment_statement(struct Parser *parser, struct Value *out_v
     }
 
     value = parse_expression(parser);
-    if (parser->status != RUSTIC_OK) {
+    if (!evaluating(parser)) {
         return 1;
     }
 
@@ -6389,8 +6434,18 @@ static int skip_to_sequence_terminator(struct Parser *parser, char terminator) {
     return 0;
 }
 
+static struct Value finish_loop_transfer(struct Parser *parser, char terminator,
+                                         struct Value last_value, int saw_value) {
+    if (parser->status != RUSTIC_OK || !skip_to_sequence_terminator(parser, terminator)) {
+        return integer_value(0);
+    }
+    last_value.completed_before_transfer = saw_value;
+    return last_value;
+}
+
 static struct Value parse_statement_sequence(struct Parser *parser, char terminator) {
     struct Value value = integer_value(0);
+    struct Value statement_value;
     int saw_statement = 0;
     int saw_value = 0;
 
@@ -6418,6 +6473,9 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
 
         if (cursor_starts_keyword(parser, "let")) {
             parse_let_statement(parser);
+            if (parser->loop_control != LOOP_CONTROL_NONE) {
+                return finish_loop_transfer(parser, terminator, value, saw_value);
+            }
             saw_statement = 1;
             continue;
         }
@@ -6429,10 +6487,14 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
         }
 
         if (cursor_starts_keyword(parser, "while")) {
-            value = parse_while_statement(parser);
+            statement_value = parse_while_statement(parser);
             if (parser->status != RUSTIC_OK) {
                 return integer_value(0);
             }
+            if (parser->loop_control != LOOP_CONTROL_NONE) {
+                return finish_loop_transfer(parser, terminator, value, saw_value);
+            }
+            value = statement_value;
             saw_statement = 1;
             saw_value = 1;
 
@@ -6449,26 +6511,22 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
 
         if (cursor_starts_keyword(parser, "break")) {
             parse_loop_control_statement(parser, LOOP_CONTROL_BREAK);
-            saw_statement = 1;
-            if (parser->status == RUSTIC_OK && !skip_to_sequence_terminator(parser, terminator)) {
-                return integer_value(0);
-            }
-            return value;
+            return finish_loop_transfer(parser, terminator, value, saw_value);
         }
 
         if (cursor_starts_keyword(parser, "continue")) {
             parse_loop_control_statement(parser, LOOP_CONTROL_CONTINUE);
-            saw_statement = 1;
-            if (parser->status == RUSTIC_OK && !skip_to_sequence_terminator(parser, terminator)) {
-                return integer_value(0);
-            }
-            return value;
+            return finish_loop_transfer(parser, terminator, value, saw_value);
         }
 
-        if (parse_assignment_statement(parser, &value)) {
+        if (parse_assignment_statement(parser, &statement_value)) {
             if (parser->status != RUSTIC_OK) {
                 return integer_value(0);
             }
+            if (parser->loop_control != LOOP_CONTROL_NONE) {
+                return finish_loop_transfer(parser, terminator, value, saw_value);
+            }
+            value = statement_value;
             saw_statement = 1;
             saw_value = 1;
 
@@ -6483,18 +6541,24 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
             continue;
         }
 
-        value = parse_expression(parser);
+        statement_value = parse_expression(parser);
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
+        if (parser->loop_control != LOOP_CONTROL_NONE) {
+            /* Accept the value only from a standalone statement, not from
+             * the left side of a pending operator or postfix. */
+            if (statement_value.completed_before_transfer &&
+                skip_spaces_after_loop_control(parser) &&
+                (*parser->cursor == ';' || *parser->cursor == terminator)) {
+                value = statement_value;
+                saw_value = 1;
+            }
+            return finish_loop_transfer(parser, terminator, value, saw_value);
+        }
+        value = statement_value;
         saw_statement = 1;
         saw_value = 1;
-        if (parser->loop_control != LOOP_CONTROL_NONE) {
-            if (!skip_to_sequence_terminator(parser, terminator)) {
-                return integer_value(0);
-            }
-            return value;
-        }
 
         skip_spaces(parser);
         if (*parser->cursor != ';') {
