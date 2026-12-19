@@ -404,6 +404,49 @@ int main(void) {
     if (rustic_eval_expression("match 2 { 1 | 2 => 9 }", &out) != RUSTIC_OK || out != 9) {
         return 92;
     }
+    out = 20;
+    if (rustic_eval_expression("match 2 { 3..=1 => 9, _ => 0 }", &out) != RUSTIC_ERR_EMPTY_RANGE_PATTERN ||
+            out != 20 || strcmp(rustic_status_message(RUSTIC_ERR_EMPTY_RANGE_PATTERN), "empty range pattern") != 0) {
+        return 93;
+    }
+    out = 20;
+    if (rustic_eval_expression("match 2 { 1..=3 | 2 => 9, _ => 0 }", &out) !=
+            RUSTIC_ERR_DUPLICATE_MATCH_PATTERN || out != 20) {
+        return 94;
+    }
+    if (rustic_eval_expression("match 3 { 2..=4 => 9, _ => 0 }", &out) != RUSTIC_OK || out != 9) {
+        return 95;
+    }
+    out = 20;
+    {
+        char patterns[8192];
+        size_t i;
+        size_t used;
+        int written;
+        /* One statement step leaves 511 slots for the arm's closed ranges. */
+        written = snprintf(patterns, sizeof(patterns), "match 510 { 0..=0");
+        if (written < 0 || (size_t)written >= sizeof(patterns)) {
+            return 96;
+        }
+        used = (size_t)written;
+        for (i = 1; i <= 510; i++) {
+            written = snprintf(patterns + used, sizeof(patterns) - used, "|%zu..=%zu", i, i);
+            if (written < 0 || (size_t)written >= sizeof(patterns) - used) {
+                return 97;
+            }
+            used += (size_t)written;
+        }
+        written = snprintf(patterns + used, sizeof(patterns) - used, " => 7 }");
+        if (written < 0 || (size_t)written >= sizeof(patterns) - used ||
+                rustic_eval_expression(patterns, &out) != RUSTIC_OK || out != 7) {
+            return 98;
+        }
+        written = snprintf(patterns + used, sizeof(patterns) - used, "|511..=511 => 6 }");
+        if (written < 0 || (size_t)written >= sizeof(patterns) - used ||
+                rustic_eval_expression(patterns, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 7) {
+            return 99;
+        }
+    }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
 }
