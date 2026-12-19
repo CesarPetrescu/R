@@ -63,7 +63,8 @@ int main(void) {
             !check("0 && ", too_negative, LAST_LITERAL_DEPTH, "", RUSTIC_OK, 0)) {
         return 3;
     }
-    if (!check("match 1 {1 => 7, _ => ", "-0o7", LAST_LITERAL_DEPTH - 1, "}", RUSTIC_OK, 7) ||
+    if (!check("match -0o7 { 0 | -0o7 => 9, _ => ", "-0xA", LAST_LITERAL_DEPTH - 2, "}", RUSTIC_OK, 9) ||
+            !check("match 1 {1 => 7, _ => ", "-0o7", LAST_LITERAL_DEPTH - 1, "}", RUSTIC_OK, 7) ||
             !check("1 || ", "-0xA", LAST_LITERAL_DEPTH - 1, "[unknown]", RUSTIC_OK, 1) ||
             !check("1 || ", "-0xA", LAST_LITERAL_DEPTH - 1, "[0", RUSTIC_ERR_EXPECTED_CLOSING_BRACKET, 0) ||
             !check("", "2 + 3", 0, "", RUSTIC_OK, 5)) {
