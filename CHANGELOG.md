@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Fixed Rustic's grammar-only parser charging adjacent signed integer literals an extra nesting frame in short-circuited operands and unselected match arms.
 - Rustic `match` arms can now group integer literals with `|`, sharing one arm body while preserving lazy evaluation, duplicate-pattern diagnostics and bounded traversal.
 - Added `threshold_run_signal_density_ratio(array, min, max)` and `outlier_run_signal_density_ratio(array, min, max)` normalized threshold-run contrast helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
 - Added `threshold_run_signal_density_delta(array, min, max)` and `outlier_run_signal_density_delta(array, min, max)` normalized threshold-run balance helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
