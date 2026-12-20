@@ -2445,6 +2445,26 @@ def test_c_hosted_rustic_interpreter_releases_search_helper_temporaries(tmp_path
     assert result.stdout == f"{source} => 42\n"
 
 
+def test_c_hosted_rustic_interpreter_reuses_count_find_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-count-find-temporary-slots"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_count_find_temporary_slot_driver.c"),
+            "-o", str(binary),
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_sorts_arrays(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     expectations = {

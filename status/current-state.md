@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-11-21
+Last updated: 2026-12-20
 
 ## Repository
 
@@ -15,6 +15,7 @@ Last updated: 2026-11-21
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
+- Successful `count(array, value)` and `find(array, value)` calls now reclaim only unreferenced arrays allocated during that call, using stable array IDs and live-root, binding and under-construction protection. Composed scalar queries can reuse the 64-slot store without dropping older loop results; newer live arrays are remapped. The strict-C99 `tests/fixtures/rustic_count_find_temporary_slot_driver.c` covers both evaluation orders, nested/saved arrays, array literals, false `while` rechecks, full storage, invalid arguments, skipped expressions, unchanged output and fresh-call recovery.
 - Evaluated `match` arms accept closed inclusive `a..=b` ranges in addition to integer literals and alternatives. Both endpoints use the existing signed decimal/binary/octal/hex syntax and host-`long` bounds; reversed ranges return `RUSTIC_ERR_EMPTY_RANGE_PATTERN` / `empty range pattern`. Literal/range and range/range overlaps return `duplicate match pattern`, while matching uses constant-time interval comparisons rather than iterating the range. The portable range fixture covers composed function calls, boundaries, reversed/missing endpoints, malformed syntax, short-circuit behavior and diagnostic precedence; the direct C API fixture checks output preservation and the 511/512 singleton-range step-budget boundary.
 - Evaluated `match` arms support signed integer alternatives (`2 | 3 => 9`) without repeating an arm body. The scrutinee and selected body each run once. Every alternative is range-checked and contributes to numeric duplicate detection across all visited arms; the first literal uses the existing arm step and each extra literal spends a shared step. The host fixture covers composition, invalid syntax, and laziness; the direct C API fixture checks accepted/rejected budget boundaries, unchanged output on error and recovery. Whole-match short-circuit and loop-exit scans are unchanged.
 - Lowercase `0o` literals express POSIX-style permission masks (`let mode=0o755; (mode & 0o700) == 0o700` returns `1`) in signed expressions, arrays, functions and evaluated match patterns; the shared radix parser accepts single between-digit underscores, checks host-`long` bounds including `LONG_MIN`, and preserves lazy grammar-only skipped expressions. Missing or invalid first digits report `expected integer`; unmatched suffixes retain surrounding syntax errors. The 19-row executable fixture and portable strict-C99 C API driver cover duplicate cross-base match patterns, unchanged output on overflow, and next-call recovery.
@@ -193,6 +194,7 @@ Last updated: 2026-11-21
 - `LICENSE` declares GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`) terms so distributed and network-served modified versions remain open-source.
 
 ## Verified commands
+For count/find temporary-slot reuse, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_reuses_count_find_temporary_slots`; the full host/report/lint/fresh Docker matrix below is required before push.
 For closed inclusive match ranges, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_match_range_contract tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_c_api_contract`; the full host/report/lint/fresh Docker matrix below is required before push.
 For match alternatives, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'selects_match_arm_by_alternative or match_alternatives_contract or c_api_contract or duplicate_match_literal or second_match_default or charges_match_arms_to_step_budget or match_showcase_fixture'` for the strict-C99 host and API contracts; also run the full host/report/lint/build-enabled Docker matrix below.
 The octal permission-mask package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'octal_literal or octal_permission'` for focused strict-C99 host/API, malformed literal and boundary coverage; full host/report/lint/fresh Docker commands below remain required before push.
