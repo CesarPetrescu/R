@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## Repository
 
@@ -15,6 +15,7 @@ Last updated: 2026-12-19
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
+- Successful `count(array, value)` and `find(array, value)` calls now reclaim only unreferenced arrays allocated during that call, using stable array IDs and live-root, binding and under-construction protection. Composed scalar queries can reuse the 64-slot store without dropping older loop results; newer live arrays are remapped. The strict-C99 `tests/fixtures/rustic_count_find_temporary_slot_driver.c` covers both evaluation orders, nested/saved arrays, array literals, false `while` rechecks, full storage, invalid arguments, skipped expressions, unchanged output and fresh-call recovery.
 - `rustic_eval_expression_n(source, source_length, out_value)` accepts exactly that many readable source bytes with no required terminator. It rejects NULL arguments, lengths over 65,536 before reading source, and any NUL in an in-range span, including skipped text. The span uses a temporary bounded stack copy and the same evaluator as the unchanged string API. The direct strict-C99 `tests/fixtures/rustic_source_span_driver.c` checks nonterminated buffers, larger-buffer slices, exact limits, diagnostics, unchanged output and subsequent composed evaluation.
 - Evaluated `match` arms accept closed inclusive `a..=b` ranges in addition to integer literals and alternatives. Both endpoints use the existing signed decimal/binary/octal/hex syntax and host-`long` bounds; reversed ranges return `RUSTIC_ERR_EMPTY_RANGE_PATTERN` / `empty range pattern`. Literal/range and range/range overlaps return `duplicate match pattern`, while matching uses constant-time interval comparisons rather than iterating the range. The portable range fixture covers composed function calls, boundaries, reversed/missing endpoints, malformed syntax, short-circuit behavior and diagnostic precedence; the direct C API fixture checks output preservation and the 511/512 singleton-range step-budget boundary.
 - Evaluated `match` arms support signed integer alternatives (`2 | 3 => 9`) without repeating an arm body. The scrutinee and selected body each run once. Every alternative is range-checked and contributes to numeric duplicate detection across all visited arms; the first literal uses the existing arm step and each extra literal spends a shared step. The host fixture covers composition, invalid syntax, and laziness; the direct C API fixture checks accepted/rejected budget boundaries, unchanged output on error and recovery. Whole-match short-circuit and loop-exit scans are unchanged.
@@ -194,6 +195,7 @@ Last updated: 2026-12-19
 - `LICENSE` declares GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`) terms so distributed and network-served modified versions remain open-source.
 
 ## Verified commands
+For count/find temporary-slot reuse, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_reuses_count_find_temporary_slots`; the full host/report/lint/fresh Docker matrix below is required before push.
 The source-span package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'source_span or bounds_source_bytes or c_api_contract'` to exercise the span and existing string APIs. The span driver also runs with `-fsanitize=address,undefined -fno-sanitize-recover=all`; full host/report/lint/fresh Docker verification remains required before pushing.
 For closed inclusive match ranges, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_match_range_contract tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_c_api_contract`; the full host/report/lint/fresh Docker matrix below is required before push.
 For match alternatives, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'selects_match_arm_by_alternative or match_alternatives_contract or c_api_contract or duplicate_match_literal or second_match_default or charges_match_arms_to_step_budget or match_showcase_fixture'` for the strict-C99 host and API contracts; also run the full host/report/lint/build-enabled Docker matrix below.
