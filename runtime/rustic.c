@@ -580,8 +580,13 @@ static int parse_integer_token(struct Parser *parser, long *out_integer) {
     return 1;
 }
 
+struct MatchPattern {
+    long lower;
+    long upper;
+};
+
 struct MatchPatterns {
-    long values[RUSTIC_MAX_STEPS];
+    struct MatchPattern patterns[RUSTIC_MAX_STEPS];
     size_t count;
     int seen_default;
 };
@@ -602,6 +607,8 @@ static int parse_match_arm_patterns(struct Parser *parser, long scrutinee,
     } else {
         for (;;) {
             long pattern;
+            long range_end = 0;
+            int is_range = 0;
             size_t index;
 
             if (!isdigit((unsigned char)*parser->cursor) &&
@@ -612,18 +619,42 @@ static int parse_match_arm_patterns(struct Parser *parser, long scrutinee,
             if (!parse_integer_token(parser, &pattern)) {
                 return 0;
             }
-            for (index = 0; index < seen->count; index++) {
-                if (seen->values[index] == pattern) {
-                    duplicate = RUSTIC_ERR_DUPLICATE_MATCH_PATTERN;
-                    break;
+            skip_spaces(parser);
+            if (parser->cursor[0] == '.' && parser->cursor[1] == '.' && parser->cursor[2] == '=') {
+                is_range = 1;
+                parser->cursor += 3;
+                skip_spaces(parser);
+                if (!isdigit((unsigned char)*parser->cursor) &&
+                    !(*parser->cursor == '-' && isdigit((unsigned char)parser->cursor[1]))) {
+                    parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+                    return 0;
+                }
+                if (!parse_integer_token(parser, &range_end)) {
+                    return 0;
+                }
+                if (pattern > range_end) {
+                    parser->status = RUSTIC_ERR_EMPTY_RANGE_PATTERN;
+                    return 0;
                 }
             }
-            if (index == seen->count) {
-                /* Every stored literal has already consumed a step. */
-                seen->values[seen->count++] = pattern;
-            }
-            if (pattern == scrutinee) {
-                *out_matches = 1;
+            {
+                struct MatchPattern current;
+                current.lower = pattern;
+                current.upper = is_range ? range_end : pattern;
+                for (index = 0; index < seen->count; index++) {
+                    const struct MatchPattern *previous = &seen->patterns[index];
+                    if (current.lower <= previous->upper && previous->lower <= current.upper) {
+                        duplicate = RUSTIC_ERR_DUPLICATE_MATCH_PATTERN;
+                        break;
+                    }
+                }
+                if (index == seen->count) {
+                    /* Every stored pattern has already consumed a step. */
+                    seen->patterns[seen->count++] = current;
+                }
+                if (scrutinee >= current.lower && scrutinee <= current.upper) {
+                    *out_matches = 1;
+                }
             }
             skip_spaces(parser);
             if (*parser->cursor != '|') {
@@ -6673,6 +6704,8 @@ const char *rustic_status_message(RusticStatus status) {
         return "expected function";
     case RUSTIC_ERR_INVALID_ARGUMENT:
         return "invalid argument";
+    case RUSTIC_ERR_EMPTY_RANGE_PATTERN:
+        return "empty range pattern";
     default:
         return "unknown rustic interpreter error";
     }

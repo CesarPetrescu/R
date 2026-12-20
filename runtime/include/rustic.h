@@ -37,6 +37,7 @@ typedef enum RusticStatus {
     RUSTIC_ERR_DUPLICATE_FUNCTION = 26,
     RUSTIC_ERR_EXPECTED_FUNCTION = 27,
     RUSTIC_ERR_INVALID_ARGUMENT = 28,
+    RUSTIC_ERR_EMPTY_RANGE_PATTERN = 29, /* Inclusive range lower bound exceeds upper bound. */
 } RusticStatus;
 
 /* Nonnegative left shift (<<) checks the count and result against host long's
