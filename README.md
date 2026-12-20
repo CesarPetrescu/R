@@ -36,6 +36,8 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 One `match` arm can handle several integer codes: `match 3 { 2 | 3 => 9, _ => 0 }` returns `9`. Closed inclusive ranges are also accepted: `match 3 { 1..=4 => 9, _ => 0 }` returns `9`, including negative and host-`long` boundary endpoints. Reversed bounds report `empty range pattern`, and overlapping literal/range or range/range patterns report `duplicate match pattern`; matching uses interval checks rather than iterating the range. Each alternative in an evaluated match is checked for syntax, host-`long` bounds, overlap and step budget, even after an earlier arm matches. `_` is still a stand-alone default; open-ended ranges, guards and arbitrary pattern expressions are not supported. See the [alternatives host cases](tests/fixtures/rustic_match_alternatives_contract.txt) and [range contract](tests/fixtures/rustic_match_range_contract.txt).
 
+For source arriving as a buffer slice, call `rustic_eval_expression_n(source, length, &result)` with the byte count, excluding any terminator. For example, `rustic_eval_expression_n("42*", 2, &result)` succeeds with `42` and ignores the `*`. The span must contain no NUL bytes. Both C entry points keep the 65,536-byte limit and leave the result unchanged on failure. See the [embedding contract](docs/rustic-language-contract.md#embedding-and-failures) and [C host example](tests/fixtures/rustic_source_span_driver.c).
+
 Function values can be compared by identity with `==`/`!=`: `fn f(){1}; let alias=f; f == alias` returns `1`, while different declarations compare unequal even when their bodies match. Expired function handles report `undefined identifier`; mixed types report the left operand's expected type, and a failed C API call preserves output. Ordering on functions and comparing built-ins as values are excluded. See the [18-row host contract](tests/fixtures/rustic_function_equality_contract.txt) and [direct C API driver](tests/fixtures/rustic_function_equality_driver.c).
 
 Integer arrays support ordered, structural `==`/`!=`: `let xs=[1,2]; xs == push([1],2)` returns `1`. A snapshot of the left side survives right-side allocation or binding mutation; unrelated integer equality, short-circuit syntax checking, and integer-only ordering are unchanged. Mixed array/scalar comparisons report `expected array` or `expected integer` according to the left operand, and failed C API calls retain their output value. See the [18-row host contract](tests/fixtures/rustic_array_equality_contract.txt) and [direct C API fixture](tests/fixtures/rustic_array_equality_driver.c). Array values still cannot be returned directly by the public `long`-only API.
@@ -63,7 +65,7 @@ Calling a binding that holds an integer or array now reports `RUSTIC_ERR_EXPECTE
 
 Indexing a non-array value now reports `expected array` instead of misleading `array index out of bounds` (`4[0]` fails; `[4][0]` returns `4`). The index expression still runs first, genuine array bounds retain their error, and a failed C API call preserves its output pointer. See the [13-row host contract](tests/fixtures/rustic_index_base_type_contract.txt).
 
-The C entry point accepts at most 65,536 source bytes before parsing; an oversized NUL-terminated input, including whitespace-only input, returns `RUSTIC_ERR_STEP_LIMIT_EXCEEDED` and leaves the output unchanged. This source-size ceiling complements the 512-step evaluation budget, but is not a security sandbox. An exactly-at-limit source still works; see the [strict-C99 C API fixture](tests/fixtures/rustic_source_size_driver.c).
+The C entry points accept at most 65,536 source bytes before parsing; an oversized input, including whitespace-only input, returns `RUSTIC_ERR_STEP_LIMIT_EXCEEDED` and leaves the output unchanged. A length-delimited span also rejects any NUL byte within the supplied bytes. This source-size ceiling complements the 512-step evaluation budget, but is not a security sandbox. An exactly-at-limit source still works; see the [strict-C99 C API fixture](tests/fixtures/rustic_source_size_driver.c).
 Bound array elements can be assigned directly: `let xs = [2, 3]; xs[0] = 7; xs[0]` yields `7`. The assignment copies the array into the binding, preserving other aliases; its index and value must be integers and the index must be in bounds. This is one-level assignment to a named array binding, not arbitrary nested lvalues. The [23-row host contract](tests/fixtures/rustic_array_element_assignment_contract.txt) tests aliases, nested expressions, errors and cleanup; failed C API calls preserve the output pointer.
 Repeated `fn` declarations in the same scope now return `RUSTIC_ERR_DUPLICATE_FUNCTION` / `duplicate function` instead of silently replacing a named function. Nested blocks and function bodies may shadow an outer function without changing it after scope exit; unselected brace-scanned bodies remain unchecked. The [11-row host contract](tests/fixtures/rustic_duplicate_function_contract.txt) and [C API check](tests/fixtures/rustic_api_contract_driver.c) cover both outcomes and unchanged output on error.
 An evaluated `match` rejects repeated numeric arm patterns (`match 0 { 0 => 1, 0 => 2 }`) with `RUSTIC_ERR_DUPLICATE_MATCH_PATTERN` / `duplicate match pattern`, including patterns after an earlier arm matched and `-0` versus `0`. Nested matches track their own arms; short-circuited whole matches remain brace-scanned. The [host cases](tests/fixtures/rustic_duplicate_match_literal_contract.txt) and [C API check](tests/fixtures/rustic_api_contract_driver.c) cover failures without changing the output pointer.
@@ -128,7 +130,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 605, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 304, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 606, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 305, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -140,7 +142,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 605 |
+| Completed backlog items | 606 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -149,7 +151,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 304 | 0 | None |
+| P1 | 305 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
