@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Evaluate `let _ = expr;` without creating or shadowing a binding, reclaim a discarded temporary array before the next statement, and preserve initializer effects, diagnostics, named bindings and C API output on failure; verify with strict-C99 host fixtures and one free array slot.
 - [x] Resolve names to the nearest active binding or named function in calls, callback expressions and assignments, preserving same-scope binding precedence, user names ahead of built-ins, stale-handle diagnostics and C API output on failure; exercise cross-kind shadowing and scope restoration in strict-C99 host tests.
 - [x] Preserve array-valued statement results across trailing semicolons, declarations and compacting `while` rechecks, including nested loops; reclaim superseded results before the next value-bearing statement and between successive `while` bodies after a true condition, and keep C API output unchanged on failure.
 - [x] Let successive postfix reads from directly indexed array literals reuse one free slot without moving live arrays; preserve nested index roots, the fixed slot limit, existing errors and C API output on failure, with strict-C99 host coverage.

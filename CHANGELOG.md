@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- `let _ = expr;` now evaluates and discards the initializer without creating a binding or retaining an unreferenced temporary array. Rename any binding whose result was read through `_` (for example, to `_saved`).
 - Rustic now resolves names to the nearest active binding or function. A nested function can hide an outer binding in a call or callback expression, and assignments cannot accidentally write through the shadowing function to the outer binding.
 - Reuse a directly indexed array literal's tail slot after reading its integer element, so consecutive literal reads can share one free slot.
 - Added `rustic_eval_expression_n` so C hosts can evaluate a bounded source buffer without a terminator. It rejects NUL bytes inside the span and preserves the output on error; the existing string API is unchanged.
