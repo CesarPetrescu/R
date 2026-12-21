@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Let successive postfix reads from directly indexed array literals reuse one free slot without moving live arrays; preserve nested index roots, the fixed slot limit, existing errors and C API output on failure, with strict-C99 host coverage.
 - [x] Evaluate length-delimited source through the C API without requiring a NUL terminator, with exact span and size-boundary semantics, rejection of in-span NUL and invalid arguments, unchanged output on failure, and direct strict-C99 host coverage.
 - [x] Accept closed inclusive `a..=b` patterns in evaluated `match` arms, including existing integer-literal forms and host-`long` endpoints; reject reversed bounds with a dedicated status, detect literal/range and range/range overlap without iteration, preserve lazy arm bodies and C API output/budget behavior, and cover composed functions plus malformed syntax with executable strict-C99 fixtures.
 - [x] Group signed integer literals in one `match` arm using `|`, preserving first-match laziness and rejection of numeric duplicates; charge each extra alternative to the shared budget and verify malformed patterns, C API output preservation and recovery in strict-C99 host tests.

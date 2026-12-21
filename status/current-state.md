@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Repository
 
@@ -15,6 +15,7 @@ Last updated: 2026-12-20
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
+- A directly indexed array literal releases its slot after copying a valid integer element if it is still the last slot. `[1][0] + [2][0]` works with 63 live arrays, while a literal nested inside the index still needs a second slot. Older or indirectly obtained arrays are not reclaimed here. The strict-C99 direct C API fixture tests one-slot reuse, enclosing roots and live later allocations, unchanged diagnostics, untouched output on failure, and next-call recovery.
 - Successful `count(array, value)` and `find(array, value)` calls now reclaim only unreferenced arrays allocated during that call, using stable array IDs and live-root, binding and under-construction protection. Composed scalar queries can reuse the 64-slot store without dropping older loop results; newer live arrays are remapped. The strict-C99 `tests/fixtures/rustic_count_find_temporary_slot_driver.c` covers both evaluation orders, nested/saved arrays, array literals, false `while` rechecks, full storage, invalid arguments, skipped expressions, unchanged output and fresh-call recovery.
 - `rustic_eval_expression_n(source, source_length, out_value)` accepts exactly that many readable source bytes with no required terminator. It rejects NULL arguments, lengths over 65,536 before reading source, and any NUL in an in-range span, including skipped text. The span uses a temporary bounded stack copy and the same evaluator as the unchanged string API. The direct strict-C99 `tests/fixtures/rustic_source_span_driver.c` checks nonterminated buffers, larger-buffer slices, exact limits, diagnostics, unchanged output and subsequent composed evaluation.
 - Evaluated `match` arms accept closed inclusive `a..=b` ranges in addition to integer literals and alternatives. Both endpoints use the existing signed decimal/binary/octal/hex syntax and host-`long` bounds; reversed ranges return `RUSTIC_ERR_EMPTY_RANGE_PATTERN` / `empty range pattern`. Literal/range and range/range overlaps return `duplicate match pattern`, while matching uses constant-time interval comparisons rather than iterating the range. The portable range fixture covers composed function calls, boundaries, reversed/missing endpoints, malformed syntax, short-circuit behavior and diagnostic precedence; the direct C API fixture checks output preservation and the 511/512 singleton-range step-budget boundary.
@@ -196,6 +197,7 @@ Last updated: 2026-12-20
 - `LICENSE` declares GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`) terms so distributed and network-served modified versions remain open-source.
 
 ## Verified commands
+The index-slot regression uses `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'reuses_indexed_literal_slots or index_base or indexes_scoped_array_results or array_element_assignment or c_api_contract or array_equality'`; the direct fixture also runs under UBSan. Full host, report, lint and fresh Docker verification remain required before push.
 For count/find temporary-slot reuse, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_reuses_count_find_temporary_slots`; the full host/report/lint/fresh Docker matrix below is required before push.
 The source-span package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'source_span or bounds_source_bytes or c_api_contract'` to exercise the span and existing string APIs. The span driver also runs with `-fsanitize=address,undefined -fno-sanitize-recover=all`; full host/report/lint/fresh Docker verification remains required before pushing.
 For closed inclusive match ranges, use `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_match_range_contract tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_c_api_contract`; the full host/report/lint/fresh Docker matrix below is required before push.
