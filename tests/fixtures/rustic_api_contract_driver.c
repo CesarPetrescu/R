@@ -360,6 +360,110 @@ int main(void) {
     if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
         return 84;
     }
+    if (rustic_eval_expression("sum({ [5]; let marker = push([0], 1); }) / 0", &out) !=
+            RUSTIC_ERR_DIVISION_BY_ZERO || out != 42) {
+        return 100;
+    }
+    if (rustic_eval_expression("{ [5]; let marker = push([0], 1); }[0]", &out) !=
+            RUSTIC_OK || out != 5) {
+        return 101;
+    }
+    if (rustic_eval_expression(
+            "let a=[5]; let i=0; sum({while !i || {let j=0; "
+            "while !j || len(push(a,{a=0;1})) {if j {break;} else {j=1;[2]}}; "
+            "len([8])-1} {i=1;a}}) / 0", &out) != RUSTIC_ERR_DIVISION_BY_ZERO || out != 5) {
+        return 102;
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 103;
+    }
+    {
+        char patterns[4096];
+        size_t i;
+        size_t used;
+        int written;
+        /* One statement step leaves 511 slots for the arm's literals. */
+        written = snprintf(patterns, sizeof(patterns), "match 510 { 0");
+        if (written < 0 || (size_t)written >= sizeof(patterns)) {
+            return 85;
+        }
+        used = (size_t)written;
+        for (i = 1; i <= 510; i++) {
+            written = snprintf(patterns + used, sizeof(patterns) - used, "|%zu", i);
+            if (written < 0 || (size_t)written >= sizeof(patterns) - used) {
+                return 86;
+            }
+            used += (size_t)written;
+        }
+        written = snprintf(patterns + used, sizeof(patterns) - used, " => 7 }");
+        if (written < 0 || (size_t)written >= sizeof(patterns) - used ||
+                rustic_eval_expression(patterns, &out) != RUSTIC_OK || out != 7) {
+            return 87;
+        }
+        written = snprintf(patterns + used, sizeof(patterns) - used, "|511 => 6 }");
+        if (written < 0 || (size_t)written >= sizeof(patterns) - used ||
+                rustic_eval_expression(patterns, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 7) {
+            return 88;
+        }
+    }
+    if (rustic_eval_expression("match 2 { 1 | 2 => 9, 0x2 | 3 => 8 }", &out) !=
+            RUSTIC_ERR_DUPLICATE_MATCH_PATTERN || out != 7) {
+        return 89;
+    }
+    if (rustic_eval_expression("match 2 { 1 | 2 => 9, 3 | => 8 }", &out) !=
+            RUSTIC_ERR_EXPECTED_INTEGER || out != 7) {
+        return 90;
+    }
+    if (snprintf(source, sizeof(source), "match 2 { 1 | 2 => 9, 3 | %ld0 => 8 }", LONG_MAX) < 0 ||
+            rustic_eval_expression(source, &out) != RUSTIC_ERR_INTEGER_OVERFLOW || out != 7) {
+        return 91;
+    }
+    if (rustic_eval_expression("match 2 { 1 | 2 => 9 }", &out) != RUSTIC_OK || out != 9) {
+        return 92;
+    }
+    out = 20;
+    if (rustic_eval_expression("match 2 { 3..=1 => 9, _ => 0 }", &out) != RUSTIC_ERR_EMPTY_RANGE_PATTERN ||
+            out != 20 || strcmp(rustic_status_message(RUSTIC_ERR_EMPTY_RANGE_PATTERN), "empty range pattern") != 0) {
+        return 93;
+    }
+    out = 20;
+    if (rustic_eval_expression("match 2 { 1..=3 | 2 => 9, _ => 0 }", &out) !=
+            RUSTIC_ERR_DUPLICATE_MATCH_PATTERN || out != 20) {
+        return 94;
+    }
+    if (rustic_eval_expression("match 3 { 2..=4 => 9, _ => 0 }", &out) != RUSTIC_OK || out != 9) {
+        return 95;
+    }
+    out = 20;
+    {
+        char patterns[8192];
+        size_t i;
+        size_t used;
+        int written;
+        /* One statement step leaves 511 slots for the arm's closed ranges. */
+        written = snprintf(patterns, sizeof(patterns), "match 510 { 0..=0");
+        if (written < 0 || (size_t)written >= sizeof(patterns)) {
+            return 96;
+        }
+        used = (size_t)written;
+        for (i = 1; i <= 510; i++) {
+            written = snprintf(patterns + used, sizeof(patterns) - used, "|%zu..=%zu", i, i);
+            if (written < 0 || (size_t)written >= sizeof(patterns) - used) {
+                return 97;
+            }
+            used += (size_t)written;
+        }
+        written = snprintf(patterns + used, sizeof(patterns) - used, " => 7 }");
+        if (written < 0 || (size_t)written >= sizeof(patterns) - used ||
+                rustic_eval_expression(patterns, &out) != RUSTIC_OK || out != 7) {
+            return 98;
+        }
+        written = snprintf(patterns + used, sizeof(patterns) - used, "|511..=511 => 6 }");
+        if (written < 0 || (size_t)written >= sizeof(patterns) - used ||
+                rustic_eval_expression(patterns, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 7) {
+            return 99;
+        }
+    }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
 }

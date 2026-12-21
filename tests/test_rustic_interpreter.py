@@ -70,6 +70,74 @@ def test_c_hosted_rustic_interpreter_function_equality_c_api(tmp_path):
     assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
 
 
+def test_c_hosted_rustic_interpreter_array_statement_result_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_array_statement_result_contract.txt"
+    cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+             if row and not row.startswith("#")]
+    assert len(cases) == 16
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result.stderr)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_releases_superseded_array_statement_results(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # Fill all but one array slot, then replace an unbound statement result.
+    bindings = "".join(f"let xs{index} = []; " for index in range(63))
+    source = bindings + "[5]; [7][0]"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 7\n"
+
+
+def test_c_hosted_rustic_interpreter_releases_superseded_array_result_before_while(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # The while condition needs the only slot not held by a binding.
+    bindings = "".join(f"let xs{index} = []; " for index in range(63))
+    source = bindings + "[5]; while [1][0] { break; }; 7"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 7\n"
+
+
+def test_c_hosted_rustic_interpreter_reuses_array_result_slot_between_while_bodies(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # Each body reserves a result slot before the element expression updates i.
+    bindings = "".join(f"let xs{index} = []; " for index in range(63))
+    source = bindings + "sum({ let i = 0; while i < 2 { [{ i = i + 1; i }]; }; })"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 2\n"
+
+
+def test_c_hosted_rustic_interpreter_preserves_outer_while_result_at_capacity(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # At 61 bound arrays, the two loop results and the push output occupy the
+    # three spare slots during the inner recheck. With 62, the push cannot fit.
+    expr = (
+        "let i=0; let a=[5]; sum({while !i || {let j=0; "
+        "while !j || len(push(a,{a=0;1})) {if j {break;} else {j=1;[2]}}; "
+        "len([8])-1} {i=1;a}})+a60[0]+a"
+    )
+    bindings = "".join(f"let a{i}=[{i}];" for i in range(61))
+    source = bindings + expr
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 65\n"
+
+    source = bindings + "let a61=[61];" + expr
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 2, result.stdout
+    assert result.stderr == f"too many bindings: {source}\n"
+
+
 def test_c_hosted_rustic_interpreter_compares_array_contents_with_equality(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "let a = [1, 2]; let b = [1, 2]; a == b"
@@ -523,6 +591,53 @@ def test_c_hosted_rustic_interpreter_rejects_second_match_default(tmp_path):
             assert result.stdout == f"{source} => {expected}\n"
 
 
+def test_c_hosted_rustic_interpreter_selects_match_arm_by_alternative(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "match 3 { 2 | 3 => 9, _ => 0 }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 9\n"
+
+
+def test_c_hosted_rustic_interpreter_match_alternatives_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_match_alternatives_contract.txt"
+    for row in fixture.read_text().splitlines():
+        if not row or row.startswith("#"):
+            continue
+        source, expected = row.rsplit(" => ", 1)
+        result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_match_range_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    long_max = (1 << (ctypes.sizeof(ctypes.c_long) * 8 - 1)) - 1
+    fixture = ROOT / "tests" / "fixtures" / "rustic_match_range_contract.txt"
+    cases = [line.rsplit(" => ", 1) for line in fixture.read_text().splitlines()
+             if line and not line.startswith("#")]
+    for template, expected in cases:
+        source = (template.replace("{LONG_MAX}", str(long_max))
+                  .replace("{LONG_MIN}", str(-long_max - 1))
+                  .replace("{OVER_LIMIT}", str(long_max + 1))
+                  .replace("{BELOW_MIN}", str(long_max + 2)))
+        expected = expected.replace("{LONG_MAX}", str(long_max)).replace("{LONG_MIN}", str(-long_max - 1))
+        result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
 def test_c_hosted_rustic_interpreter_rejects_duplicate_match_literal(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "match 0 { 0 => 1, 0 => 2 }"
@@ -760,6 +875,20 @@ def test_c_hosted_rustic_interpreter_bounds_source_bytes_before_parsing(tmp_path
     result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, (result.returncode, result.stderr)
     assert result.stdout == "C API bounded source and recovery: ok\n"
+
+
+def test_c_hosted_rustic_interpreter_evaluates_source_span(tmp_path):
+    binary = tmp_path / "rustic-source-span-contract"
+    build = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"),
+         str(ROOT / "runtime" / "rustic.c"), "-o", str(binary),
+         str(ROOT / "tests" / "fixtures" / "rustic_source_span_driver.c")],
+        text=True, capture_output=True, cwd=ROOT,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, (result.returncode, result.stderr)
+    assert result.stdout == "C API source span: ok\n"
 
 
 def test_c_hosted_rustic_interpreter_c_api_contract(tmp_path):
@@ -1826,6 +1955,19 @@ def test_c_hosted_rustic_interpreter_preserves_temporary_array_during_index_eval
     assert result.stdout == f"{source} => 9\n"
 
 
+def test_c_hosted_rustic_interpreter_reuses_indexed_literal_slots(tmp_path):
+    binary = tmp_path / "rustic-index-slot-reuse-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_index_slot_reuse_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_runs_index_base_lifetime_contract(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     fixture = ROOT / "tests" / "fixtures" / "rustic_index_base_lifetime_contract.txt"
@@ -2413,6 +2555,26 @@ def test_c_hosted_rustic_interpreter_releases_search_helper_temporaries(tmp_path
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"{source} => 42\n"
+
+
+def test_c_hosted_rustic_interpreter_reuses_count_find_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-count-find-temporary-slots"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_count_find_temporary_slot_driver.c"),
+            "-o", str(binary),
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, result.stderr
 
 
 def test_c_hosted_rustic_interpreter_sorts_arrays(tmp_path):
