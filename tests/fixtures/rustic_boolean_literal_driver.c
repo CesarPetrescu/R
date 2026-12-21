@@ -8,8 +8,10 @@ int main(void) {
         RusticStatus status;
     } cases[] = {
         {"let true = 1 / 0; true", RUSTIC_ERR_EXPECTED_IDENTIFIER},
+        {"let false = 1; false", RUSTIC_ERR_EXPECTED_IDENTIFIER},
         {"fn false() { 1 }; 0", RUSTIC_ERR_EXPECTED_IDENTIFIER},
         {"fn f(true) { 1 }; 0", RUSTIC_ERR_EXPECTED_IDENTIFIER},
+        {"fn f(false) { 1 }; 0", RUSTIC_ERR_EXPECTED_IDENTIFIER},
         {"true = 0", RUSTIC_ERR_EXPECTED_OPERATOR},
         {"false()", RUSTIC_ERR_EXPECTED_SEMICOLON},
         {"0 && false()", RUSTIC_ERR_EXPECTED_SEMICOLON},
@@ -30,6 +32,7 @@ int main(void) {
             return 1;
         }
     }
+    out = 123;
     if (rustic_eval_expression("if true && !false { 42 } else { 0 }", &out) != RUSTIC_OK || out != 42) {
         fprintf(stderr, "valid follow-up evaluation did not return 42\n");
         return 2;

@@ -16,3 +16,8 @@ match 1 { true => 9 } => error:expected integer
 true[0] => error:expected array
 0 && false[1 / 0] => 0
 0 && false[ => error:expected integer
+let true2 = 3; true2 = 4; true2 => 4
+fn true_value() { 7 }; true_value() => 7
+0 && true2() => 0
+1 || false_flag() => 1
+0 && true2[ => error:expected integer
