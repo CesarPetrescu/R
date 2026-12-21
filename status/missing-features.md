@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Preserve array-valued statement results across trailing semicolons, declarations and compacting `while` rechecks, including nested loops; reclaim superseded results before the next value-bearing statement and between successive `while` bodies after a true condition, and keep C API output unchanged on failure.
 - [x] Let successive postfix reads from directly indexed array literals reuse one free slot without moving live arrays; preserve nested index roots, the fixed slot limit, existing errors and C API output on failure, with strict-C99 host coverage.
 - [x] Evaluate length-delimited source through the C API without requiring a NUL terminator, with exact span and size-boundary semantics, rejection of in-span NUL and invalid arguments, unchanged output on failure, and direct strict-C99 host coverage.
 - [x] Accept closed inclusive `a..=b` patterns in evaluated `match` arms, including existing integer-literal forms and host-`long` endpoints; reject reversed bounds with a dedicated status, detect literal/range and range/range overlap without iteration, preserve lazy arm bodies and C API output/budget behavior, and cover composed functions plus malformed syntax with executable strict-C99 fixtures.

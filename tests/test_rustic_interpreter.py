@@ -70,6 +70,74 @@ def test_c_hosted_rustic_interpreter_function_equality_c_api(tmp_path):
     assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
 
 
+def test_c_hosted_rustic_interpreter_array_statement_result_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_array_statement_result_contract.txt"
+    cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+             if row and not row.startswith("#")]
+    assert len(cases) == 16
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result.stderr)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_releases_superseded_array_statement_results(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # Fill all but one array slot, then replace an unbound statement result.
+    bindings = "".join(f"let xs{index} = []; " for index in range(63))
+    source = bindings + "[5]; [7][0]"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 7\n"
+
+
+def test_c_hosted_rustic_interpreter_releases_superseded_array_result_before_while(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # The while condition needs the only slot not held by a binding.
+    bindings = "".join(f"let xs{index} = []; " for index in range(63))
+    source = bindings + "[5]; while [1][0] { break; }; 7"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 7\n"
+
+
+def test_c_hosted_rustic_interpreter_reuses_array_result_slot_between_while_bodies(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # Each body reserves a result slot before the element expression updates i.
+    bindings = "".join(f"let xs{index} = []; " for index in range(63))
+    source = bindings + "sum({ let i = 0; while i < 2 { [{ i = i + 1; i }]; }; })"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 2\n"
+
+
+def test_c_hosted_rustic_interpreter_preserves_outer_while_result_at_capacity(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # At 61 bound arrays, the two loop results and the push output occupy the
+    # three spare slots during the inner recheck. With 62, the push cannot fit.
+    expr = (
+        "let i=0; let a=[5]; sum({while !i || {let j=0; "
+        "while !j || len(push(a,{a=0;1})) {if j {break;} else {j=1;[2]}}; "
+        "len([8])-1} {i=1;a}})+a60[0]+a"
+    )
+    bindings = "".join(f"let a{i}=[{i}];" for i in range(61))
+    source = bindings + expr
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 65\n"
+
+    source = bindings + "let a61=[61];" + expr
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 2, result.stdout
+    assert result.stderr == f"too many bindings: {source}\n"
+
+
 def test_c_hosted_rustic_interpreter_compares_array_contents_with_equality(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "let a = [1, 2]; let b = [1, 2]; a == b"
