@@ -34,6 +34,8 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
+Nested calls with integer or function arguments no longer consume the temporary array-reference budget for those arguments. Arrays passed earlier in a call stay live if a later argument compacts storage. The eight-argument, expression-depth, and array limits still apply. See the [C API regression](tests/fixtures/rustic_argument_array_roots_driver.c).
+
 Use `let _ = expr;` to evaluate an initializer for its side effects without binding its result. For example, `let n = 0; let _ = { n = n + 1; [n] }; n` returns `1`. A discarded temporary array does not occupy a slot after the statement, and `_saved` is still an ordinary name. If an existing program reads the result of `let _ = ...;` through `_`, give that binding an explicit name instead. See the [executable discard contract](tests/fixtures/rustic_let_discard_contract.txt).
 
 Array results from blocks and named functions survive trailing semicolons and declarations: `sum({ [4, 5]; let marker = push([0], 1); })` returns `9`. Later declarations still run, but they do not replace the last value. A following `while` can reuse the slot of a superseded statement result. While rechecking a loop condition, the previous body's array result stays live even through compaction by a nested loop. A false recheck returns that result; a true recheck lets the next body reuse the slot if no other reference needs it. The C API still returns only `long`; use `sum(...)`, `len(...)` or indexing to observe the array. See the [executable contract](tests/fixtures/rustic_array_statement_result_contract.txt).
@@ -138,7 +140,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 611, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 310, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 612, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 311, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -150,7 +152,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 611 |
+| Completed backlog items | 612 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -159,7 +161,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 310 | 0 | None |
+| P1 | 311 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item

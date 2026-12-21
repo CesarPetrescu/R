@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Fixed nested calls counting integer and function arguments against the array-reference limit. Earlier array arguments still survive compaction during later argument evaluation.
 - `let _ = expr;` now evaluates and discards the initializer without creating a binding or retaining an unreferenced temporary array. Rename any binding whose result was read through `_` (for example, to `_saved`).
 - Rustic now resolves names to the nearest active binding or function. A nested function can hide an outer binding in a call or callback expression, and assignments cannot accidentally write through the shadowing function to the outer binding.
 - Reuse a directly indexed array literal's tail slot after reading its integer element, so consecutive literal reads can share one free slot.
