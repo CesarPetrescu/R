@@ -20,7 +20,7 @@ match 1 { 1 | _ => 7 } => error:expected integer
 match 1 { _ | 1 => 7 } => error:expected equals
 match 1 { 1 | - 2 => 7 } => error:expected integer
 match 1 { 1 | 0o8 => 7 } => error:expected integer
-match 1 { 1 | 2..=3 => 7 } => error:expected equals
+match 1 { 1 | 2..=3 => 7 } => 7
 match 1 { 1 | 2 7 } => error:expected equals
 match 1 { 1 => 7, 2 | 3 => 1 + * } => error:expected integer
 0 && match missing { 2 | 3 => 1 / 0 } => 0
