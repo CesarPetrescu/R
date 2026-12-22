@@ -992,17 +992,25 @@ static struct Value parse_array_literal(struct Parser *parser) {
     skip_spaces(parser);
     if (*parser->cursor != ']') {
         while (parser->status == RUSTIC_OK) {
+            const size_t first_element_array_id = parser->next_array_id;
+
             if (array->element_count >= RUSTIC_MAX_ARRAY_ELEMENTS) {
                 parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                 return integer_value(0);
             }
             element_value = parse_expression(parser);
+            if (parser->status != RUSTIC_OK || !value_as_integer(parser, element_value, &element)) {
+                return integer_value(0);
+            }
+            /* Only the element's integer remains in use. Older arrays can
+             * still be live outside this literal, e.g. a prior while result. */
+            if (parser->loop_control == LOOP_CONTROL_NONE &&
+                parser->next_array_id != first_element_array_id) {
+                compact_unreferenced_arrays_since(parser, NULL, first_element_array_id);
+            }
             array = array_by_id(parser, array_id, &array_index);
             if (array == NULL) {
                 parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
-                return integer_value(0);
-            }
-            if (parser->status != RUSTIC_OK || !value_as_integer(parser, element_value, &element)) {
                 return integer_value(0);
             }
             array->elements[array->element_count] = element;
