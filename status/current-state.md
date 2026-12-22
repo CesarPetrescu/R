@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ## Repository
 
@@ -15,6 +15,7 @@ Last updated: 2026-12-21
 - Example fixture: `tests/fixtures/readiness-repo/` documents expected report behavior and backs CLI tests.
 
 ## Implemented behavior
+- Deferred function bodies and other brace-scanned blocks charge non-whitespace bytes to the shared 512-step budget, even when a declaration is never called. An unused 520-statement body reports `RUSTIC_ERR_STEP_LIMIT_EXCEEDED` without changing the C API output; a short function and subsequent call succeed. The scan balances braces but does not validate deferred statement grammar. Loop-exit scans still charge all bytes including whitespace. Strict-C99 host and direct C API tests cover this bound alongside the source-size preflight.
 - Lowercase `true` and `false` evaluate as integer-valued expression literals (`1` and `0`) in loop guards, function arguments, arrays and lazy logical expressions. Exact literal spellings are not declaration names; longer identifiers remain valid and `match` patterns remain integer tokens or `_`. The 22-row strict-C99 host contract and direct C API driver check composition, skipped expression syntax, stable diagnostics, unchanged output on failure and fresh-call recovery. No new value kind or C API status was added.
 - Only earlier array-valued arguments occupy the temporary array-reference list during nested argument evaluation. Mixed integer/function/array argument order is unchanged, and dedicated C API cases verify array index remapping, 64 versus 65 pending references, 64 versus 65 live array slots, the existing expression-depth boundary, skipped evaluation, unchanged failed-call output, and recovery.
 - `let _ = expr;` evaluates once, propagates initializer errors, and discards the result without binding `_`. Array compaction reclaims discarded temporaries while preserving live arrays. A 15-row host fixture, a 63-live-array test and the direct C API driver cover side effects, lazy branches, named underscore-prefixed controls, invalid syntax, unchanged output on failure and recovery. Function parameter and match wildcard behavior are unchanged.
@@ -202,6 +203,7 @@ Last updated: 2026-12-21
 - `LICENSE` declares GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`) terms so distributed and network-served modified versions remain open-source.
 
 ## Verified commands
+The deferred-body scan-budget package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'bounds_deferred_function_body or c_api_contract or loop_exit_scan'` to strict-C99 host checks; full host, report, lint and fresh Docker commands below remain required before push.
 The boolean-literal refresh runs `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_boolean_literal_contract tests/test_rustic_interpreter.py::test_c_hosted_rustic_interpreter_boolean_literal_api_contract` (2 passed). The expanded 22-row fixture is RED on pinned main (11 failures) and GREEN on the original PR head (0 failures); the expanded C API probe is also RED on main and GREEN on that head. The full host, report, lint and fresh Docker commands below remain mandatory before push.
 The nested-call root regression runs with `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k nested_call_array_root_budget`. `tests/fixtures/rustic_argument_array_roots_driver.c` also runs directly with strict C99 warnings and `-fsanitize=undefined -fno-sanitize-recover=undefined`.
 The `let _` discard package adds `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'let_discard or c_api_contract or evaluates_let_binding_statement or top_level_integer_result'` for focused strict-C99 host, slot reclamation and C API checks. The baseline host, report/lint and fresh Docker commands below remain required before push.

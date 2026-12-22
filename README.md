@@ -34,6 +34,8 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
+Deferred function declarations and other brace-scanned blocks charge non-whitespace bytes to the shared 512-step budget. An unused function with an excessive body fails with `step limit exceeded` without changing the C API output; short functions remain callable. Malformed body syntax is still deferred until a call. The separate source-size ceiling does not replace this scan bound; see the [strict-C99 host/API contract](tests/fixtures/rustic_api_contract_driver.c).
+
 Use lowercase `true` and `false` in conditions, such as `if true && !false { 42 } else { 0 }`. They behave like the integers `1` and `0`, so they also work in function arguments and integer arrays; `&&` and `||` still short-circuit. Exact `true` and `false` are reserved as literals, not names or `match` patterns; longer identifiers such as `true2` and `false_flag` remain ordinary names. See the [C-host examples](tests/fixtures/rustic_boolean_literal_contract.txt) and [language contract](docs/rustic-language-contract.md#accepted-forms).
 
 Nested calls with integer or function arguments no longer consume the temporary array-reference budget for those arguments. Arrays passed earlier in a call stay live if a later argument compacts storage. The eight-argument, expression-depth, and array limits still apply. See the [C API regression](tests/fixtures/rustic_argument_array_roots_driver.c).
@@ -142,7 +144,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 613, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 312, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 614, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 313, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -154,7 +156,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 613 |
+| Completed backlog items | 614 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -163,7 +165,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 312 | 0 | None |
+| P1 | 313 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
