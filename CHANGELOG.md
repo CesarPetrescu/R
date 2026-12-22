@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting the result, allowing composed extrema to reuse temporary slots at the 64-array limit while preserving bindings, enclosing roots and older loop results.
 - Added lowercase `true` and `false` expression literals, represented by the integers `1` and `0`. The exact spellings are no longer valid Rustic declaration names; longer identifiers such as `false_flag` still work.
 - Fixed nested calls counting integer and function arguments against the array-reference limit. Earlier array arguments still survive compaction during later argument evaluation.
 - `let _ = expr;` now evaluates and discards the initializer without creating a binding or retaining an unreferenced temporary array. Rename any binding whose result was read through `_` (for example, to `_saved`).

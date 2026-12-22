@@ -2517,6 +2517,23 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_min_max_helper_arguments(tm
         assert expected_error in result.stderr
 
 
+def test_c_hosted_rustic_interpreter_reuses_min_max_temporary_array_slots(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    binary = tmp_path / "rustic_min_max_slots"
+    subprocess.run(
+        [
+            "cc", "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "runtime/include"),
+            str(root / "runtime/rustic.c"),
+            str(root / "tests/fixtures/rustic_min_max_slots_driver.c"),
+            "-o", str(binary),
+        ],
+        check=True,
+    )
+    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_checks_array_membership_with_any_all_helpers(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     expectations = {
