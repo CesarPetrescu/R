@@ -2271,6 +2271,23 @@ def test_c_hosted_rustic_interpreter_reports_array_lengths(tmp_path):
         assert result.stdout == f"{source} => {expected}\n"
 
 
+def test_c_hosted_rustic_interpreter_reclaims_len_temporaries(tmp_path):
+    binary = tmp_path / "rustic-len-slots"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_len_slots_driver.c"),
+            "-o", str(binary),
+        ],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_rejects_len_on_non_arrays(tmp_path):
     binary = compile_rustic_driver(tmp_path)
 

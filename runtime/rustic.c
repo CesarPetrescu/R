@@ -1333,6 +1333,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
 
             if (strcmp(name, "len") == 0) {
                 struct ArrayValue *array;
+                long length;
 
                 if (argument_count != 1) {
                     parser->status = RUSTIC_ERR_WRONG_ARGUMENT_COUNT;
@@ -1343,7 +1344,12 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     parser->status = RUSTIC_ERR_EXPECTED_ARRAY;
                     return integer_value(0);
                 }
-                return parse_index_postfix(parser, integer_value((long)array->element_count));
+                length = (long)array->element_count;
+                /* An older array can still be the previous result of a while body. */
+                if (parser->next_array_id != first_argument_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                }
+                return parse_index_postfix(parser, integer_value(length));
             }
 
             if (strcmp(name, "range") == 0) {
