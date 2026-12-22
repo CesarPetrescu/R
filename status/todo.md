@@ -3,6 +3,7 @@
 Select work by user-visible interpreter outcomes in [the product roadmap](../docs/ROADMAP.md), not by the number of checked helper entries. The historical [backlog](missing-features.md) records completed work but is not a mandate to continue balance suffixes. Complete a concrete, testable implementation package when safe; report a blocker rather than manufacture a low-value task.
 
 ## Next recommended tasks
+- The boolean-literal package is implemented on PR #638; after it lands, keep lexical function capture as the next design task and preserve the array/function lifetime acceptance cases.
 - The `let _ = expr;` discard package is implemented on this PR; after it lands, keep lexical function capture as the next design task and preserve the existing array/function lifetime acceptance cases.
 - The nearest-active-scope name resolution package is complete on PR #626; the next product candidate remains lexical function capture (`let x=3; fn f(){x}; {let x=7; f()}` currently returns `7`), with array/function lifetime and recursion acceptance cases before any semantics change.
 - Recover the isolated reviewer for existing PRs #624 and #625 before integration; PR #626 requires a fresh exact-head verdict after this refresh. Do not edit the occupied sibling worktrees or open duplicate fixes.

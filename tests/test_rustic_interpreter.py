@@ -32,6 +32,41 @@ def compile_rustic_driver(tmp_path: Path) -> Path:
     return binary
 
 
+def test_c_hosted_rustic_interpreter_boolean_literal_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_boolean_literal_contract.txt"
+    cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+             if row and not row.startswith("#")]
+    assert len(cases) == 22
+    failures = []
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            diagnostic = expected[len("error:"):]
+            matched = result.returncode != 0 and diagnostic in result.stderr
+        else:
+            matched = (result.returncode == 0 and
+                       result.stdout == f"{source} => {expected}\n")
+        if not matched:
+            failures.append(f"{source}: wanted {expected!r}, got stdout={result.stdout!r}, "
+                            f"stderr={result.stderr!r}, exit={result.returncode}")
+    assert not failures, "\n".join(failures)
+
+
+def test_c_hosted_rustic_interpreter_boolean_literal_api_contract(tmp_path):
+    binary = tmp_path / "rustic-boolean-literal-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_boolean_literal_driver.c"),
+         "-o", str(binary)],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_nested_call_array_root_budget(tmp_path):
     binary = tmp_path / "rustic-argument-array-roots-api"
     compiled = subprocess.run(
