@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Fixed Rustic `push` and `set` rejecting copies that can reuse a temporary input created during argument evaluation. Older inputs remain live through the rebuild, including an input whose binding is replaced during a loop recheck but which is still the last body result.
 - Fixed false array-slot exhaustion when sequential elements of a comma-separated literal use temporary arrays. Bindings and other live arrays still count toward the slot limit.
 - Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting the result, allowing composed extrema to reuse temporary slots at the 64-array limit while preserving bindings, enclosing roots and older loop results.
 - Added lowercase `true` and `false` expression literals, represented by the integers `1` and `0`. The exact spellings are no longer valid Rustic declaration names; longer identifiers such as `false_flag` still work.

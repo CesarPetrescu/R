@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Allow `push` and `set` to reclaim an unreferenced input created during argument evaluation; preserve bindings, aliases, enclosing roots and older inputs still needed as prior loop results, and test the live-slot and element-count limits, unchanged C API output on failure and next-call recovery.
 - [x] Reuse slots for unreferenced array temporaries after each evaluated integer element of a comma-separated literal, including before an allocating postfix index; preserve older arrays, live bindings/arguments and genuine exhaustion with unchanged C API output on failure.
 - [x] Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting bounds, allowing composed extrema to reuse temporary slots with 63 live arrays while preserving bindings, enclosing roots, older loop results and C API output on failure.
 - [x] Interpret lowercase `true` and `false` in composed expressions as `1` and `0`; keep short-circuit grammar lazy, reject exact literal spellings as declaration names, preserve integer-only match patterns and longer identifiers, and verify diagnostics, unchanged output and recovery through the C API.
