@@ -1,6 +1,8 @@
 #ifndef RUSTIC_H
 #define RUSTIC_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -35,6 +37,7 @@ typedef enum RusticStatus {
     RUSTIC_ERR_DUPLICATE_FUNCTION = 26,
     RUSTIC_ERR_EXPECTED_FUNCTION = 27,
     RUSTIC_ERR_INVALID_ARGUMENT = 28,
+    RUSTIC_ERR_EMPTY_RANGE_PATTERN = 29, /* Inclusive range lower bound exceeds upper bound. */
 } RusticStatus;
 
 /* Nonnegative left shift (<<) checks the count and result against host long's
@@ -64,14 +67,21 @@ typedef enum RusticStatus {
  * outlier_score(array, min, max) checks each distance subtraction and
  * left-to-right nonnegative score addition before host-long overflow.
  * Other array/statistics arithmetic remains unchecked for overflow.
+ * true and false are integer-valued expression literals (1 and 0), not
+ * declaration names or match patterns. They do not add a C API value type.
  * Identifiers longer than 63 characters report IDENTIFIER_TOO_LONG rather
  * than aliasing their first 63 characters, including skipped expressions.
  * Repeated names in one function parameter list report DUPLICATE_PARAMETER;
  * different functions and outer bindings may reuse a name.
  * Repeated function declarations in one scope report DUPLICATE_FUNCTION;
  * a nested scope may shadow an outer function without replacing it.
+ * Name lookup prefers the nearest active scope; bindings win same-scope ties
+ * with functions. A name resolving to a function is not an assignment target.
  * Calling a bound integer or array reports EXPECTED_FUNCTION; unknown names
  * and expired function handles still report UNDEFINED_IDENTIFIER.
+ * Function-value == and != compare stable declaration identity. Expired
+ * handles report UNDEFINED_IDENTIFIER; other right types report
+ * EXPECTED_FUNCTION when the left operand is a live function.
  * A second wildcard arm in a visited match reports DUPLICATE_MATCH_DEFAULT.
  * Repeated numeric arms in a visited match report DUPLICATE_MATCH_PATTERN;
  * signed zero and zero denote the same pattern. Whole skipped matches remain
@@ -82,9 +92,18 @@ typedef enum RusticStatus {
  * Scanning the unreachable remainder of a loop body after break/continue
  * charges one budget step per source byte (including selected match/if paths
  * and their intervening whitespace).
+ * The string entry point requires a NUL-terminated source. Both entry points
+ * report STEP_LIMIT_EXCEEDED for source lengths above 65,536 bytes.
  * A NULL source or output pointer reports INVALID_ARGUMENT before parsing.
  * On any error, a non-NULL *out_value is left unchanged. */
 RusticStatus rustic_eval_expression(const char *source, long *out_value);
+
+/* For a length within the limit, source must point to source_length readable
+ * bytes (not including any terminator). Bytes outside the span are ignored.
+ * A NUL inside the span reports INVALID_ARGUMENT, even in unevaluated text;
+ * an empty span with valid pointers reports EXPECTED_INTEGER.
+ * Uses a temporary stack copy of source_length + 1 bytes during evaluation. */
+RusticStatus rustic_eval_expression_n(const char *source, size_t source_length, long *out_value);
 const char *rustic_status_message(RusticStatus status);
 
 #ifdef __cplusplus
