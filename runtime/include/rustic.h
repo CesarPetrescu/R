@@ -67,12 +67,16 @@ typedef enum RusticStatus {
  * outlier_score(array, min, max) checks each distance subtraction and
  * left-to-right nonnegative score addition before host-long overflow.
  * Other array/statistics arithmetic remains unchecked for overflow.
+ * true and false are integer-valued expression literals (1 and 0), not
+ * declaration names or match patterns. They do not add a C API value type.
  * Identifiers longer than 63 characters report IDENTIFIER_TOO_LONG rather
  * than aliasing their first 63 characters, including skipped expressions.
  * Repeated names in one function parameter list report DUPLICATE_PARAMETER;
  * different functions and outer bindings may reuse a name.
  * Repeated function declarations in one scope report DUPLICATE_FUNCTION;
  * a nested scope may shadow an outer function without replacing it.
+ * Name lookup prefers the nearest active scope; bindings win same-scope ties
+ * with functions. A name resolving to a function is not an assignment target.
  * Calling a bound integer or array reports EXPECTED_FUNCTION; unknown names
  * and expired function handles still report UNDEFINED_IDENTIFIER.
  * Function-value == and != compare stable declaration identity. Expired

@@ -4,7 +4,11 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
-- Fixed false array-slot exhaustion between consecutive Rustic `min` and `max` calls on temporary arrays.
+- Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting the result, allowing composed extrema to reuse temporary slots at the 64-array limit while preserving bindings, enclosing roots and older loop results.
+- Added lowercase `true` and `false` expression literals, represented by the integers `1` and `0`. The exact spellings are no longer valid Rustic declaration names; longer identifiers such as `false_flag` still work.
+- Fixed nested calls counting integer and function arguments against the array-reference limit. Earlier array arguments still survive compaction during later argument evaluation.
+- `let _ = expr;` now evaluates and discards the initializer without creating a binding or retaining an unreferenced temporary array. Rename any binding whose result was read through `_` (for example, to `_saved`).
+- Rustic now resolves names to the nearest active binding or function. A nested function can hide an outer binding in a call or callback expression, and assignments cannot accidentally write through the shadowing function to the outer binding.
 - Reuse a directly indexed array literal's tail slot after reading its integer element, so consecutive literal reads can share one free slot.
 - Added `rustic_eval_expression_n` so C hosts can evaluate a bounded source buffer without a terminator. It rejects NUL bytes inside the span and preserves the output on error; the existing string API is unchanged.
 - Rustic `match` arms now accept closed inclusive `a..=b` integer ranges, with reversed-bound and overlap diagnostics, host-long endpoint coverage and non-iterating step-budget checks.

@@ -32,6 +32,54 @@ def compile_rustic_driver(tmp_path: Path) -> Path:
     return binary
 
 
+def test_c_hosted_rustic_interpreter_boolean_literal_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_boolean_literal_contract.txt"
+    cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+             if row and not row.startswith("#")]
+    assert len(cases) == 22
+    failures = []
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            diagnostic = expected[len("error:"):]
+            matched = result.returncode != 0 and diagnostic in result.stderr
+        else:
+            matched = (result.returncode == 0 and
+                       result.stdout == f"{source} => {expected}\n")
+        if not matched:
+            failures.append(f"{source}: wanted {expected!r}, got stdout={result.stdout!r}, "
+                            f"stderr={result.stderr!r}, exit={result.returncode}")
+    assert not failures, "\n".join(failures)
+
+
+def test_c_hosted_rustic_interpreter_boolean_literal_api_contract(tmp_path):
+    binary = tmp_path / "rustic-boolean-literal-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_boolean_literal_driver.c"),
+         "-o", str(binary)],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
+def test_c_hosted_rustic_interpreter_nested_call_array_root_budget(tmp_path):
+    binary = tmp_path / "rustic-argument-array-roots-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_argument_array_roots_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_compares_function_alias_by_identity(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "fn f(){1}; let alias=f; f == alias"
@@ -190,6 +238,43 @@ def test_c_hosted_rustic_interpreter_user_function_shadows_builtin(tmp_path):
     result = subprocess.run([str(binary), source], text=True, capture_output=True)
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert result.stdout == f"{source} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_calls_function_in_nearer_scope(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let f=0; { fn f(){2}; f() }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 2\n"
+
+
+def test_c_hosted_rustic_interpreter_does_not_assign_to_shadowed_binding(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    for source in (
+        "let f=0; { fn f(){2}; f=9 }; f",
+        "let f=[0]; { fn f(){2}; f[0]=9 }; f[0]",
+    ):
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        assert result.returncode == 2, (source, result)
+        assert result.stdout == ""
+        assert result.stderr == f"undefined identifier: {source}\n"
+
+
+def test_c_hosted_rustic_interpreter_nearest_scope_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_nearest_scope_contract.txt"
+    cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+             if row and not row.startswith("#")]
+    assert len(cases) == 16
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result)
+            assert result.stdout == f"{source} => {expected}\n"
 
 
 def test_c_hosted_rustic_interpreter_builtin_name_shadow_contract(tmp_path):
@@ -1042,6 +1127,33 @@ def test_c_hosted_rustic_interpreter_evaluates_let_binding_statement(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "let x = 2 + 3; x * 4 => 20\n"
+
+
+def test_c_hosted_rustic_interpreter_let_discard_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_let_discard_contract.txt"
+    rows = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+            if row and not row.startswith("#")]
+    assert len(rows) == 15
+    for source, expected in rows:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_let_discard_reclaims_array_slots(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    # Leave exactly one free array slot for successive discard initializers.
+    bindings = "".join(f"let a{i} = [{i}]; " for i in range(63))
+    source = bindings + "let _ = [7]; let _ = [8]; a0[0] + a62[0]"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 62\n"
 
 
 def test_c_hosted_rustic_interpreter_rejects_overlong_binding_name(tmp_path):
