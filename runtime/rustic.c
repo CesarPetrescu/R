@@ -86,6 +86,9 @@ struct Parser {
     struct Value *array_roots;
     size_t array_root_count;
     const struct StatementResultRoot *statement_result_roots;
+    struct Function *active_function;
+    size_t call_binding_base;
+    size_t call_function_base;
 };
 
 static struct Value integer_value(long integer) {
@@ -232,7 +235,9 @@ static struct Binding *lookup_binding(struct Parser *parser, const char *name) {
 
     for (index = parser->binding_count; index > 0; index--) {
         struct Binding *binding = &parser->bindings[index - 1];
-        if (strcmp(binding->name, name) == 0) {
+        if (strcmp(binding->name, name) == 0 &&
+            (parser->active_function == NULL || index - 1 >= parser->call_binding_base ||
+             binding->scope_depth <= parser->active_function->scope_depth)) {
             return binding;
         }
     }
@@ -264,6 +269,20 @@ static struct Function *lookup_function(struct Parser *parser, const char *name)
     return NULL;
 }
 
+static struct Function *lookup_visible_function(struct Parser *parser, const char *name) {
+    size_t index;
+
+    for (index = parser->function_count; index > 0; index--) {
+        struct Function *function = &parser->functions[index - 1];
+        if (strcmp(function->name, name) == 0 &&
+            (parser->active_function == NULL || index - 1 >= parser->call_function_base ||
+             function->scope_depth <= parser->active_function->scope_depth)) {
+            return function;
+        }
+    }
+    return NULL;
+}
+
 struct NameLookup {
     struct Binding *binding;
     struct Function *function;
@@ -273,7 +292,7 @@ static struct NameLookup lookup_name(struct Parser *parser, const char *name) {
     struct NameLookup target;
 
     target.binding = lookup_binding(parser, name);
-    target.function = lookup_function(parser, name);
+    target.function = lookup_visible_function(parser, name);
     if (target.binding != NULL && target.function != NULL) {
         /* Nearer scopes win, with the existing binding preference at equal depth. */
         if (target.binding->scope_depth >= target.function->scope_depth) {
@@ -1041,10 +1060,20 @@ static struct Value parse_array_literal(struct Parser *parser) {
     return array_value(array_index, array->id);
 }
 
+static void restore_function_environment(struct Parser *parser, struct Function *active_function,
+                                         size_t binding_base, size_t function_base) {
+    parser->active_function = active_function;
+    parser->call_binding_base = binding_base;
+    parser->call_function_base = function_base;
+}
+
 static struct Value call_unary_function(struct Parser *parser, struct Function *function, long argument) {
     const char *call_return;
     size_t saved_loop_depth;
     enum LoopControl saved_loop_control;
+    struct Function *saved_active_function;
+    size_t saved_call_binding_base;
+    size_t saved_call_function_base;
     struct Value value;
 
     if (function->parameter_count != 1) {
@@ -1052,6 +1081,12 @@ static struct Value call_unary_function(struct Parser *parser, struct Function *
         return integer_value(0);
     }
 
+    saved_active_function = parser->active_function;
+    saved_call_binding_base = parser->call_binding_base;
+    saved_call_function_base = parser->call_function_base;
+    parser->active_function = function;
+    parser->call_binding_base = parser->binding_count;
+    parser->call_function_base = parser->function_count;
     call_return = parser->cursor;
     parser->cursor = function->body_start;
     saved_loop_depth = parser->loop_depth;
@@ -1065,6 +1100,8 @@ static struct Value call_unary_function(struct Parser *parser, struct Function *
         parser->cursor = call_return;
         parser->loop_depth = saved_loop_depth;
         parser->loop_control = saved_loop_control;
+        restore_function_environment(parser, saved_active_function,
+                                     saved_call_binding_base, saved_call_function_base);
         return integer_value(0);
     }
 
@@ -1074,6 +1111,8 @@ static struct Value call_unary_function(struct Parser *parser, struct Function *
         parser->cursor = call_return;
         parser->loop_depth = saved_loop_depth;
         parser->loop_control = saved_loop_control;
+        restore_function_environment(parser, saved_active_function,
+                                     saved_call_binding_base, saved_call_function_base);
         return integer_value(0);
     }
     skip_spaces(parser);
@@ -1083,12 +1122,16 @@ static struct Value call_unary_function(struct Parser *parser, struct Function *
         parser->cursor = call_return;
         parser->loop_depth = saved_loop_depth;
         parser->loop_control = saved_loop_control;
+        restore_function_environment(parser, saved_active_function,
+                                     saved_call_binding_base, saved_call_function_base);
         return integer_value(0);
     }
     pop_scope_preserving_value(parser, &value);
     parser->cursor = call_return;
     parser->loop_depth = saved_loop_depth;
     parser->loop_control = saved_loop_control;
+    restore_function_environment(parser, saved_active_function,
+                                 saved_call_binding_base, saved_call_function_base);
     return value;
 }
 
@@ -1096,6 +1139,9 @@ static struct Value call_binary_function(struct Parser *parser, struct Function 
     const char *call_return;
     size_t saved_loop_depth;
     enum LoopControl saved_loop_control;
+    struct Function *saved_active_function;
+    size_t saved_call_binding_base;
+    size_t saved_call_function_base;
     struct Value value;
 
     if (function->parameter_count != 2) {
@@ -1103,6 +1149,12 @@ static struct Value call_binary_function(struct Parser *parser, struct Function 
         return integer_value(0);
     }
 
+    saved_active_function = parser->active_function;
+    saved_call_binding_base = parser->call_binding_base;
+    saved_call_function_base = parser->call_function_base;
+    parser->active_function = function;
+    parser->call_binding_base = parser->binding_count;
+    parser->call_function_base = parser->function_count;
     call_return = parser->cursor;
     parser->cursor = function->body_start;
     saved_loop_depth = parser->loop_depth;
@@ -1117,6 +1169,8 @@ static struct Value call_binary_function(struct Parser *parser, struct Function 
         parser->cursor = call_return;
         parser->loop_depth = saved_loop_depth;
         parser->loop_control = saved_loop_control;
+        restore_function_environment(parser, saved_active_function,
+                                     saved_call_binding_base, saved_call_function_base);
         return integer_value(0);
     }
 
@@ -1126,6 +1180,8 @@ static struct Value call_binary_function(struct Parser *parser, struct Function 
         parser->cursor = call_return;
         parser->loop_depth = saved_loop_depth;
         parser->loop_control = saved_loop_control;
+        restore_function_environment(parser, saved_active_function,
+                                     saved_call_binding_base, saved_call_function_base);
         return integer_value(0);
     }
     skip_spaces(parser);
@@ -1135,12 +1191,16 @@ static struct Value call_binary_function(struct Parser *parser, struct Function 
         parser->cursor = call_return;
         parser->loop_depth = saved_loop_depth;
         parser->loop_control = saved_loop_control;
+        restore_function_environment(parser, saved_active_function,
+                                     saved_call_binding_base, saved_call_function_base);
         return integer_value(0);
     }
     pop_scope_preserving_value(parser, &value);
     parser->cursor = call_return;
     parser->loop_depth = saved_loop_depth;
     parser->loop_control = saved_loop_control;
+    restore_function_environment(parser, saved_active_function,
+                                 saved_call_binding_base, saved_call_function_base);
     return value;
 }
 
@@ -1172,6 +1232,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     const char *call_return;
     size_t saved_loop_depth;
     enum LoopControl saved_loop_control;
+    struct Function *saved_active_function;
+    size_t saved_call_binding_base;
+    size_t saved_call_function_base;
 
     skip_spaces(parser);
     if (*parser->cursor == '-' && isdigit((unsigned char)parser->cursor[1])) {
@@ -5476,6 +5539,12 @@ resolve_named_call:
                 return integer_value(0);
             }
 
+            saved_active_function = parser->active_function;
+            saved_call_binding_base = parser->call_binding_base;
+            saved_call_function_base = parser->call_function_base;
+            parser->active_function = function;
+            parser->call_binding_base = parser->binding_count;
+            parser->call_function_base = parser->function_count;
             call_return = parser->cursor;
             parser->cursor = function->body_start;
             saved_loop_depth = parser->loop_depth;
@@ -5490,6 +5559,8 @@ resolve_named_call:
                     parser->cursor = call_return;
                     parser->loop_depth = saved_loop_depth;
                     parser->loop_control = saved_loop_control;
+                    restore_function_environment(parser, saved_active_function,
+                                                 saved_call_binding_base, saved_call_function_base);
                     return integer_value(0);
                 }
             }
@@ -5499,6 +5570,8 @@ resolve_named_call:
                 parser->cursor = call_return;
                 parser->loop_depth = saved_loop_depth;
                 parser->loop_control = saved_loop_control;
+                restore_function_environment(parser, saved_active_function,
+                                             saved_call_binding_base, saved_call_function_base);
                 return integer_value(0);
             }
             skip_spaces(parser);
@@ -5508,12 +5581,16 @@ resolve_named_call:
                 parser->cursor = call_return;
                 parser->loop_depth = saved_loop_depth;
                 parser->loop_control = saved_loop_control;
+                restore_function_environment(parser, saved_active_function,
+                                             saved_call_binding_base, saved_call_function_base);
                 return integer_value(0);
             }
             pop_scope_preserving_value(parser, &value);
             parser->cursor = call_return;
             parser->loop_depth = saved_loop_depth;
             parser->loop_control = saved_loop_control;
+            restore_function_environment(parser, saved_active_function,
+                                         saved_call_binding_base, saved_call_function_base);
             return parse_index_postfix(parser, value);
         }
         target = lookup_name(parser, name);
@@ -6751,6 +6828,9 @@ static RusticStatus eval_terminated_source(const char *source, long *out_value) 
     parser.array_roots = NULL;
     parser.array_root_count = 0;
     parser.statement_result_roots = NULL;
+    parser.active_function = NULL;
+    parser.call_binding_base = 0;
+    parser.call_function_base = 0;
     value = parse_program(&parser);
     if (parser.status != RUSTIC_OK) {
         return parser.status;
