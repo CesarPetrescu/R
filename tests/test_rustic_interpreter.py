@@ -298,7 +298,7 @@ def test_c_hosted_rustic_interpreter_lexical_capture_contract(tmp_path):
     fixture = ROOT / "tests" / "fixtures" / "rustic_lexical_capture_contract.txt"
     cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
              if row and not row.startswith("#")]
-    assert len(cases) == 12
+    assert len(cases) == 18
     for source, expected in cases:
         result = subprocess.run([str(binary), source], text=True, capture_output=True)
         if expected.startswith("error:"):

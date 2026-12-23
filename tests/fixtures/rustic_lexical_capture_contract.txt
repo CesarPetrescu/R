@@ -11,3 +11,9 @@ let x=3; fn f(x){x}; {let x=7; f(9)} => 9
 fn f(){x}; let x=3; f() => 3
 fn countdown(n) { if n == 0 { 7 } else { countdown(n - 1) } }; countdown(3) => 7
 fn f(){missing}; f() => error:undefined identifier
+fn outer(){ fn inner(){x}; inner() }; fn caller(){ let x=7; outer() }; caller() => error:undefined identifier
+fn outer(){ fn inner(){x}; {let x=8; inner()} }; fn caller(){ let x=7; outer() }; caller() => error:undefined identifier
+fn outer(){ let x=3; fn inner(){x}; inner() }; fn caller(){ let x=7; outer() }; caller() => 3
+fn outer(){ fn inner(){x}; let x=3; inner() }; fn caller(){ let x=7; outer() }; caller() => 3
+fn outer(){ fn middle(){ fn inner(){x}; inner() }; middle() }; fn caller(){ let x=7; outer() }; caller() => error:undefined identifier
+fn outer(x){ fn middle(){ fn inner(){x}; inner() }; middle() }; fn caller(){ let x=7; outer(3) }; caller() => 3
