@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Reclaim call-created temporary array inputs after taking a snapshot in `map`, `filter`, `map_indexed` and `filter_indexed`, so callbacks and their result can reuse slots. The transforms retain older inputs during compaction because they may still be the result of a `while` body.
 - Fixed Rustic `push` and `set` rejecting copies that can reuse a temporary input created during argument evaluation. Older inputs remain live through the rebuild, including an input whose binding is replaced during a loop recheck but which is still the last body result.
 - Fixed false array-slot exhaustion when sequential elements of a comma-separated literal use temporary arrays. Bindings and other live arrays still count toward the slot limit.
 - Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting the result, allowing composed extrema to reuse temporary slots at the 64-array limit while preserving bindings, enclosing roots and older loop results.

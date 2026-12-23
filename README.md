@@ -36,6 +36,8 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 `push(array, value)` and `set(array, index, value)` can reuse the storage of an unreferenced input created during the call's argument evaluation. For example, `sum(push([], 7))` returns `7` even with 63 other live arrays. Older inputs are kept through the rebuild: one may still be the previous `while` body result even if a later argument replaces its binding. Neither helper mutates its input or aliases. The [direct C API fixture](tests/fixtures/rustic_array_rebuild_slots_driver.c) demonstrates both slot boundaries and unchanged output on failure.
 
+`map`, `filter` and their indexed variants can reuse the slot of an unreferenced array created while evaluating their arguments. `fn inc(x){x+len([x])}; sum(map([4,8],inc))` returns `14` even with 63 other live arrays. The transforms keep older inputs during their own compaction: a later argument can clear a binding while its former array is still the result of a `while` body. Bound arrays and enclosing call arguments stay live; the 64-slot limit still applies. See the [strict-C99 boundary fixture](tests/fixtures/rustic_transform_array_slots_driver.c).
+
 Comma-separated array literals reuse slots for temporary arrays once each element's integer is known. `sum([len([7]), len([8])])` returns `2` with 62 other arrays live: the outer literal keeps one of the last two slots, and the two inner literals share the other. Live arrays still count toward the 64-slot limit. The [direct C API fixture](tests/fixtures/rustic_array_list_slot_driver.c) also checks an allocating index, real exhaustion, and unchanged output on error.
 
 `any(array, value)` and `all(array, value)` return boolean integers and reclaim unreferenced arrays created while evaluating their own arguments. With 63 other live arrays, `any([7], 7) + all([8], 8) + a62[0]` returns `64` in either evaluation order. Bindings, enclosing arguments, in-progress literals, and older loop results remain live. The [strict-C99 direct C API fixture](tests/fixtures/rustic_any_all_temporary_slot_driver.c) also checks saved arrays, full storage, diagnostics, skipped expressions, and unchanged output on failure.
@@ -148,7 +150,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 617, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 316, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 618, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 317, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -160,7 +162,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 617 |
+| Completed backlog items | 618 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -169,7 +171,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 316 | 0 | None |
+| P1 | 317 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
