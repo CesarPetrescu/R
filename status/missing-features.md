@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Reclaim unreferenced array arguments in `chunk_count(array, n)` and `chunk_sum(array, n)` after producing their scalar count or before allocating the chunk-sum result, allowing calls to reuse the last free slot with 63 live arrays while preserving bindings, enclosing roots, in-progress literals and older loop results; verify evaluation order, diagnostics, skipped grammar and C API output with strict-C99 host fixtures.
 - [x] Reclaim unreferenced, call-created input arrays after snapshotting in `map`, `filter`, and the indexed variants so callbacks can allocate at the 64-slot boundary. Preserve enclosing roots and older inputs that may still be a `while` body's result; retain genuine capacity errors.
 - [x] Allow `push` and `set` to reclaim an unreferenced input created during argument evaluation; preserve bindings, aliases, enclosing roots and older inputs still needed as prior loop results, and test the live-slot and element-count limits, unchanged C API output on failure and next-call recovery.
 - [x] Reuse slots for unreferenced array temporaries after each evaluated integer element of a comma-separated literal, including before an allocating postfix index; preserve older arrays, live bindings/arguments and genuine exhaustion with unchanged C API output on failure.

@@ -1476,6 +1476,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (source_count > 0) {
                         chunks = (long)((source_count + (size_t)chunk_size - 1) / (size_t)chunk_size);
                     }
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
                     return parse_index_postfix(parser, integer_value(chunks));
                 }
 
@@ -1585,7 +1588,13 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                 }
 
-                compact_unreferenced_arrays(parser, &arguments[0]);
+                if (chunk_summing) {
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
+                } else {
+                    compact_unreferenced_arrays(parser, &arguments[0]);
+                }
                 if (parser->array_count >= RUSTIC_MAX_ARRAYS) {
                     parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                     return integer_value(0);
