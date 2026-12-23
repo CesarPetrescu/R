@@ -43,10 +43,18 @@ enum LoopControl {
     LOOP_CONTROL_CONTINUE,
 };
 
+struct Scope {
+    const struct Scope *lexical_parent;
+    const struct Scope *dynamic_parent;
+    struct Scope *next;
+    size_t lexical_depth;
+};
+
 struct Binding {
     char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
     struct Value value;
     size_t scope_depth;
+    const struct Scope *scope;
 };
 
 struct Function {
@@ -56,6 +64,7 @@ struct Function {
     const char *body_start;
     const char *body_end;
     size_t scope_depth;
+    const struct Scope *scope;
     size_t id;
 };
 
@@ -73,6 +82,9 @@ struct Parser {
     struct Binding bindings[RUSTIC_MAX_BINDINGS];
     size_t binding_count;
     size_t scope_depth;
+    struct Scope root_scope;
+    const struct Scope *current_scope;
+    struct Scope *scope_list;
     struct Function functions[RUSTIC_MAX_FUNCTIONS];
     size_t function_count;
     size_t next_function_id;
@@ -227,12 +239,23 @@ static int parse_declaration_name(struct Parser *parser, char *out_name, size_t 
     return parse_identifier(parser, out_name, out_size);
 }
 
+static int scope_is_ancestor(const struct Scope *ancestor, const struct Scope *scope) {
+    while (scope != NULL) {
+        if (scope == ancestor) {
+            return 1;
+        }
+        scope = scope->lexical_parent;
+    }
+    return 0;
+}
+
 static struct Binding *lookup_binding(struct Parser *parser, const char *name) {
     size_t index;
 
     for (index = parser->binding_count; index > 0; index--) {
         struct Binding *binding = &parser->bindings[index - 1];
-        if (strcmp(binding->name, name) == 0) {
+        if (strcmp(binding->name, name) == 0 &&
+            scope_is_ancestor(binding->scope, parser->current_scope)) {
             return binding;
         }
     }
@@ -249,6 +272,7 @@ static void add_binding(struct Parser *parser, const char *name, struct Value va
     parser->bindings[parser->binding_count].name[RUSTIC_MAX_IDENTIFIER_LENGTH] = '\0';
     parser->bindings[parser->binding_count].value = value;
     parser->bindings[parser->binding_count].scope_depth = parser->scope_depth;
+    parser->bindings[parser->binding_count].scope = parser->current_scope;
     parser->binding_count++;
 }
 
@@ -264,6 +288,19 @@ static struct Function *lookup_function(struct Parser *parser, const char *name)
     return NULL;
 }
 
+static struct Function *lookup_visible_function(struct Parser *parser, const char *name) {
+    size_t index;
+
+    for (index = parser->function_count; index > 0; index--) {
+        struct Function *function = &parser->functions[index - 1];
+        if (strcmp(function->name, name) == 0 &&
+            scope_is_ancestor(function->scope, parser->current_scope)) {
+            return function;
+        }
+    }
+    return NULL;
+}
+
 struct NameLookup {
     struct Binding *binding;
     struct Function *function;
@@ -273,10 +310,10 @@ static struct NameLookup lookup_name(struct Parser *parser, const char *name) {
     struct NameLookup target;
 
     target.binding = lookup_binding(parser, name);
-    target.function = lookup_function(parser, name);
+    target.function = lookup_visible_function(parser, name);
     if (target.binding != NULL && target.function != NULL) {
-        /* Nearer scopes win, with the existing binding preference at equal depth. */
-        if (target.binding->scope_depth >= target.function->scope_depth) {
+        /* Nearer lexical scopes win, with the existing binding preference at equal depth. */
+        if (target.binding->scope->lexical_depth >= target.function->scope->lexical_depth) {
             target.function = NULL;
         } else {
             target.binding = NULL;
@@ -319,8 +356,25 @@ static struct ArrayValue *array_by_id(struct Parser *parser, size_t array_id, si
     return NULL;
 }
 
-static void push_scope(struct Parser *parser) {
+static int push_scope(struct Parser *parser, const struct Scope *lexical_parent) {
+    struct Scope *scope;
+
+    if (parser->status != RUSTIC_OK) {
+        return 0;
+    }
+    scope = malloc(sizeof *scope);
+    if (scope == NULL) {
+        parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
+        return 0;
+    }
+    scope->lexical_parent = lexical_parent;
+    scope->dynamic_parent = parser->current_scope;
+    scope->next = parser->scope_list;
+    scope->lexical_depth = lexical_parent->lexical_depth + 1;
+    parser->scope_list = scope;
+    parser->current_scope = scope;
     parser->scope_depth++;
+    return 1;
 }
 
 static int binding_references_array(const struct Parser *parser, size_t array_id) {
@@ -461,6 +515,7 @@ static void pop_scope(struct Parser *parser) {
     compact_arrays_after_scope_pop(parser, NULL);
     if (parser->scope_depth > 0) {
         parser->scope_depth--;
+        parser->current_scope = parser->current_scope->dynamic_parent;
     }
 }
 
@@ -476,6 +531,7 @@ static void pop_scope_preserving_value(struct Parser *parser, struct Value *valu
     compact_arrays_after_scope_pop(parser, value);
     if (parser->scope_depth > 0) {
         parser->scope_depth--;
+        parser->current_scope = parser->current_scope->dynamic_parent;
     }
 }
 
@@ -525,7 +581,9 @@ static struct Value parse_block_expression(struct Parser *parser) {
     }
 
     parser->cursor++;
-    push_scope(parser);
+    if (!push_scope(parser, parser->current_scope)) {
+        return integer_value(0);
+    }
     value = parse_statement_sequence(parser, '}');
     if (parser->status != RUSTIC_OK) {
         pop_scope(parser);
@@ -1062,7 +1120,12 @@ static struct Value call_unary_function(struct Parser *parser, struct Function *
     saved_loop_control = parser->loop_control;
     parser->loop_depth = 0;
     parser->loop_control = LOOP_CONTROL_NONE;
-    push_scope(parser);
+    if (!push_scope(parser, function->scope)) {
+        parser->cursor = call_return;
+        parser->loop_depth = saved_loop_depth;
+        parser->loop_control = saved_loop_control;
+        return integer_value(0);
+    }
     add_binding(parser, function->parameters[0], integer_value(argument));
     if (parser->status != RUSTIC_OK) {
         pop_scope(parser);
@@ -1113,7 +1176,12 @@ static struct Value call_binary_function(struct Parser *parser, struct Function 
     saved_loop_control = parser->loop_control;
     parser->loop_depth = 0;
     parser->loop_control = LOOP_CONTROL_NONE;
-    push_scope(parser);
+    if (!push_scope(parser, function->scope)) {
+        parser->cursor = call_return;
+        parser->loop_depth = saved_loop_depth;
+        parser->loop_control = saved_loop_control;
+        return integer_value(0);
+    }
     add_binding(parser, function->parameters[0], integer_value(left));
     add_binding(parser, function->parameters[1], integer_value(right));
     if (parser->status != RUSTIC_OK) {
@@ -5479,7 +5547,12 @@ resolve_named_call:
             saved_loop_control = parser->loop_control;
             parser->loop_depth = 0;
             parser->loop_control = LOOP_CONTROL_NONE;
-            push_scope(parser);
+            if (!push_scope(parser, function->scope)) {
+                parser->cursor = call_return;
+                parser->loop_depth = saved_loop_depth;
+                parser->loop_control = saved_loop_control;
+                return integer_value(0);
+            }
             for (index = 0; index < argument_count; index++) {
                 add_binding(parser, function->parameters[index], arguments[index]);
                 if (parser->status != RUSTIC_OK) {
@@ -6394,7 +6467,7 @@ static void parse_function_declaration(struct Parser *parser) {
     parser->cursor++;
 
     existing = lookup_function(parser, function->name);
-    if (existing != NULL && existing->scope_depth == parser->scope_depth) {
+    if (existing != NULL && existing->scope == parser->current_scope) {
         parser->status = RUSTIC_ERR_DUPLICATE_FUNCTION;
         return;
     }
@@ -6403,6 +6476,7 @@ static void parse_function_declaration(struct Parser *parser) {
         return;
     }
     function->scope_depth = parser->scope_depth;
+    function->scope = parser->current_scope;
     function->id = parser->next_function_id++;
     parser->functions[parser->function_count++] = declaration;
 }
@@ -6733,6 +6807,18 @@ static struct Value parse_program(struct Parser *parser) {
     return parse_statement_sequence(parser, '\0');
 }
 
+static void free_scopes(struct Parser *parser) {
+    struct Scope *scope = parser->scope_list;
+
+    while (scope != NULL) {
+        struct Scope *next = scope->next;
+        free(scope);
+        scope = next;
+    }
+    parser->scope_list = NULL;
+    parser->current_scope = &parser->root_scope;
+}
+
 static RusticStatus eval_terminated_source(const char *source, long *out_value) {
     struct Parser parser;
     struct Value value;
@@ -6742,6 +6828,12 @@ static RusticStatus eval_terminated_source(const char *source, long *out_value) 
     parser.status = RUSTIC_OK;
     parser.binding_count = 0;
     parser.scope_depth = 0;
+    parser.root_scope.lexical_parent = NULL;
+    parser.root_scope.dynamic_parent = NULL;
+    parser.root_scope.next = NULL;
+    parser.root_scope.lexical_depth = 0;
+    parser.current_scope = &parser.root_scope;
+    parser.scope_list = NULL;
     parser.function_count = 0;
     parser.next_function_id = 1;
     parser.array_count = 0;
@@ -6754,21 +6846,18 @@ static RusticStatus eval_terminated_source(const char *source, long *out_value) 
     parser.array_root_count = 0;
     parser.statement_result_roots = NULL;
     value = parse_program(&parser);
-    if (parser.status != RUSTIC_OK) {
-        return parser.status;
+    if (parser.status == RUSTIC_OK) {
+        skip_spaces(&parser);
+        if (*parser.cursor != '\0') {
+            parser.status = RUSTIC_ERR_TRAILING_INPUT;
+        } else if (!value_as_integer(&parser, value, &integer)) {
+            /* value_as_integer recorded the diagnostic. */
+        } else {
+            *out_value = integer;
+        }
     }
-
-    skip_spaces(&parser);
-    if (*parser.cursor != '\0') {
-        return RUSTIC_ERR_TRAILING_INPUT;
-    }
-
-    if (!value_as_integer(&parser, value, &integer)) {
-        return parser.status;
-    }
-
-    *out_value = integer;
-    return RUSTIC_OK;
+    free_scopes(&parser);
+    return parser.status;
 }
 
 RusticStatus rustic_eval_expression(const char *source, long *out_value) {

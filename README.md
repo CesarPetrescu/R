@@ -62,7 +62,7 @@ Function values can be compared by identity with `==`/`!=`: `fn f(){1}; let alia
 
 Integer arrays support ordered, structural `==`/`!=`: `let xs=[1,2]; xs == push([1],2)` returns `1`. A snapshot of the left side survives right-side allocation or binding mutation. A comparison can reuse the last array slot for both temporary operands, so `[1] == [1] && [2] != [3]` works with 63 arrays still bound; 64 live arrays still leave no room for another allocation. Integer equality, short-circuit syntax checking and integer-only ordering are unchanged. Mixed array/scalar comparisons report `expected array` or `expected integer` according to the left operand, and failed C API calls retain their output value. See the [18-row host contract](tests/fixtures/rustic_array_equality_contract.txt) and [direct C API fixture](tests/fixtures/rustic_array_equality_driver.c). Array values still cannot be returned directly by the public `long`-only API.
 
-The nearest active scope determines what a name refers to. `let f=0; { fn f(){2}; f() }` returns `2` because the inner function hides the outer binding. This also applies when reading a name as a callback or using it as an assignment target: assignment cannot reach past the inner function to mutate `f`. At the same depth, a `let` binding or parameter still wins over a named function. See the [scope contract](tests/fixtures/rustic_nearest_scope_contract.txt). Function bodies still resolve free names against active scopes at call time; this does not add closures.
+The nearest active scope determines what a name refers to. `let f=0; { fn f(){2}; f() }` returns `2` because the inner function hides the outer binding. This also applies when reading a name as a callback or using it as an assignment target: assignment cannot reach past the inner function to mutate `f`. At the same lexical scope, a `let` binding or parameter still wins over a named function. See the [scope contract](tests/fixtures/rustic_nearest_scope_contract.txt). Function bodies now resolve free names in their declaration scopes rather than capturing caller locals: `let x=3; fn f(){x}; {let x=7; f()}` returns `3` for named and callback calls, while parameters still shadow captured bindings. Nested calls reject caller locals from other invocations. Assignment updates the captured binding, and arrays and recursion retain their existing behavior. Escaping a function or binding beyond its lexical scope remains expired; see the [18-row capture contract](tests/fixtures/rustic_lexical_capture_contract.txt) and [direct C API driver](tests/fixtures/rustic_lexical_capture_driver.c).
 
 User-declared names take priority over built-ins at call sites: `fn sum(x) { x + 1 }; sum(2)` returns `3`, while a bound non-function `let sum = 7; sum(2)` reports `expected function`. After an inner declaration leaves scope, the built-in `sum([1, 2])` works again if no other declaration shadows it. Call arguments retain their error precedence; short-circuited calls do not execute. See the [executable host contract](tests/fixtures/rustic_builtin_shadow_contract.txt) and [direct C API check](tests/fixtures/rustic_builtin_shadow_driver.c) for diagnostics and output-preservation behavior. Built-ins are not first-class function values.
 `<<` constructs permission flags from bit positions: `let read=1 << 0; let write=1 << 2; (read | write) & write` returns `4`. It binds between addition and bitwise AND, accepts only nonnegative host-`long` operands and a count below the sign bit, and checks the result against `LONG_MAX` before shifting. Out-of-range operands or counts return `integer overflow` without modifying C API output; skipped logical operands parse the same shift syntax without evaluating it. See the [21-row host contract](tests/fixtures/rustic_left_shift_contract.txt) and [portable strict-C99 direct API driver](tests/fixtures/rustic_left_shift_driver.c). Right shift and unary bitwise NOT are not implemented.
@@ -152,7 +152,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 619, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 318, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 620, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 319, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -164,7 +164,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 619 |
+| Completed backlog items | 620 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -173,7 +173,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 318 | 0 | None |
+| P1 | 319 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
