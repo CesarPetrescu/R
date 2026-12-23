@@ -54,6 +54,8 @@ Directly indexed array literals can reuse a temporary slot after the element is 
 
 One `match` arm can handle several integer codes: `match 3 { 2 | 3 => 9, _ => 0 }` returns `9`. Closed inclusive ranges are also accepted: `match 3 { 1..=4 => 9, _ => 0 }` returns `9`, including negative and host-`long` boundary endpoints. Reversed bounds report `empty range pattern`, and overlapping literal/range or range/range patterns report `duplicate match pattern`; matching uses interval checks rather than iterating the range. Each alternative in an evaluated match is checked for syntax, host-`long` bounds, overlap and step budget, even after an earlier arm matches. `_` is still a stand-alone default; open-ended ranges, guards and arbitrary pattern expressions are not supported. See the [alternatives host cases](tests/fixtures/rustic_match_alternatives_contract.txt) and [range contract](tests/fixtures/rustic_match_range_contract.txt).
 
+Adjacent signed literals such as `-0xA` use one expression-factor frame whether evaluated or short-circuited. At the 64-frame boundary, `1 ||` followed by `-0xA` inside 63 pairs of parentheses returns `1`; `- 0xA` still needs a separate unary frame. Skipped literals check spelling without checking magnitude. The [strict-C99 boundary fixture](tests/fixtures/rustic_signed_literal_depth_driver.c) tests all four bases, malformed input and unchanged C API output on failure.
+
 For source arriving as a buffer slice, call `rustic_eval_expression_n(source, length, &result)` with the byte count, excluding any terminator. For example, `rustic_eval_expression_n("42*", 2, &result)` succeeds with `42` and ignores the `*`. The span must contain no NUL bytes. Both C entry points keep the 65,536-byte limit and leave the result unchanged on failure. See the [embedding contract](docs/rustic-language-contract.md#embedding-and-failures) and [C host example](tests/fixtures/rustic_source_span_driver.c).
 
 Function values can be compared by identity with `==`/`!=`: `fn f(){1}; let alias=f; f == alias` returns `1`, while different declarations compare unequal even when their bodies match. Expired function handles report `undefined identifier`; mixed types report the left operand's expected type, and a failed C API call preserves output. Ordering on functions and comparing built-ins as values are excluded. See the [18-row host contract](tests/fixtures/rustic_function_equality_contract.txt) and [direct C API driver](tests/fixtures/rustic_function_equality_driver.c).
@@ -150,7 +152,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 619, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 318, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 620, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 319, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -162,7 +164,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 619 |
+| Completed backlog items | 620 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -171,7 +173,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 318 | 0 | None |
+| P1 | 319 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
