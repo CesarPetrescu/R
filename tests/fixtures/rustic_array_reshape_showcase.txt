@@ -5,3 +5,5 @@ sum(window_sum(rotate(take(range(8), 6), 3), 2)) => 25
 chunk_count(rotate(range(5), 4), 2) * 100 + sum(take(rotate(range(5), 1), 3)) => 306
 let xs = chunk_sum(range(8), 3); len(xs) * 100 + xs[0] * 10 + xs[2] => 343
 sum(window_sum(rotate_right(chunk_sum(range(9), 2), 2), 2)) => 50
+let xs = rotate([1, 2, 3, 4], -1); len(xs) * 100 + xs[0] * 10 + xs[3] => 443
+sum(window_sum(rotate_right([1, 2, 3, 4, 5], -1), 2)) => 27
