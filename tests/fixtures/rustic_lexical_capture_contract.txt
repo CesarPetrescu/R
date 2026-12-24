@@ -1,0 +1,19 @@
+# Lexical function capture: declaration scopes are visible; caller-local scopes are not.
+let x=3; fn f(){x}; {let x=7; f()} => 3
+let x=3; fn f(){x=x+1; x}; {let x=7; f()}; x => 4
+let x=3; fn f(){x=9}; {let x=7; f(); x} + x => 16
+let xs=[3]; fn f(){xs[0]}; {let xs=[7]; f()} => 3
+fn outer(x){ fn inner(){x}; {let x=7; inner()} }; outer(3) => 3
+fn f(){x}; fn g(){let x=7; f()}; let x=3; g() => 3
+let x=3; fn f(v){x}; let g=f; {let x=7; map([1],g)[0]} => 3
+let x=3; fn f(a,b){x+a+b}; {let x=7; zip_with([1],[2],f)[0]} => 6
+let x=3; fn f(x){x}; {let x=7; f(9)} => 9
+fn f(){x}; let x=3; f() => 3
+fn countdown(n) { if n == 0 { 7 } else { countdown(n - 1) } }; countdown(3) => 7
+fn f(){missing}; f() => error:undefined identifier
+fn outer(){ fn inner(){x}; inner() }; fn caller(){ let x=7; outer() }; caller() => error:undefined identifier
+fn outer(){ fn inner(){x}; {let x=8; inner()} }; fn caller(){ let x=7; outer() }; caller() => error:undefined identifier
+fn outer(){ let x=3; fn inner(){x}; inner() }; fn caller(){ let x=7; outer() }; caller() => 3
+fn outer(){ fn inner(){x}; let x=3; inner() }; fn caller(){ let x=7; outer() }; caller() => 3
+fn outer(){ fn middle(){ fn inner(){x}; inner() }; middle() }; fn caller(){ let x=7; outer() }; caller() => error:undefined identifier
+fn outer(x){ fn middle(){ fn inner(){x}; inner() }; middle() }; fn caller(){ let x=7; outer(3) }; caller() => 3
