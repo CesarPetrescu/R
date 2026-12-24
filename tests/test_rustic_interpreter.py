@@ -277,6 +277,52 @@ def test_c_hosted_rustic_interpreter_nearest_scope_contract(tmp_path):
             assert result.stdout == f"{source} => {expected}\n"
 
 
+def test_c_hosted_rustic_interpreter_captures_lexical_binding_for_named_call(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let x=3; fn f(){x}; {let x=7; f()}"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert result.stdout == f"{source} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_captures_lexical_binding_for_callback(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let x=3; fn f(v){x}; let g=f; {let x=7; map([1],g)[0]}"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert result.stdout == f"{source} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_lexical_capture_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_lexical_capture_contract.txt"
+    cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+             if row and not row.startswith("#")]
+    assert len(cases) == 18
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_lexical_capture_c_api(tmp_path):
+    binary = tmp_path / "rustic-lexical-capture-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_lexical_capture_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_builtin_name_shadow_contract(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     fixture = ROOT / "tests" / "fixtures" / "rustic_builtin_shadow_contract.txt"
@@ -850,6 +896,20 @@ def test_c_hosted_rustic_interpreter_bounds_skipped_unary_expressions(tmp_path):
     result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
     assert result.returncode == 2, result
     assert result.stderr == f"step limit exceeded: {source}\n"
+
+
+def test_c_hosted_rustic_interpreter_signed_literal_skip_depth(tmp_path):
+    binary = tmp_path / "rustic-signed-literal-depth"
+    build = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"),
+         str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_signed_literal_depth_driver.c"),
+         "-o", str(binary)],
+        cwd=ROOT, text=True, capture_output=True, timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
 
 
 def test_c_hosted_rustic_interpreter_reports_unary_minus_overflow(tmp_path):
@@ -3164,6 +3224,45 @@ def test_c_hosted_rustic_interpreter_rotates_arrays_right_with_rotate_right_help
 
         assert result.returncode == 0, result.stderr
         assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_accepts_signed_rotation_counts(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    long_min = -(1 << (ctypes.sizeof(ctypes.c_long) * 8 - 1))
+    expectations = {
+        "rotate([1, 2, 3, 4], -1)[0]": 4,
+        "rotate_right([1, 2, 3, 4], -1)[0]": 2,
+        "len(rotate([], -1))": 0,
+        "len(rotate_right([], -1))": 0,
+        f"rotate([1, 2, 3], {long_min})[0]": 2,
+        f"rotate_right([1, 2, 3], {long_min})[0]": 3,
+    }
+
+    for source, expected in expectations.items():
+        result = subprocess.run(
+            [str(binary), source],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=2,
+        )
+
+        assert result.returncode == 0, (source, result.stderr)
+        assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_signed_rotation_api_contract(tmp_path):
+    binary = tmp_path / "rustic-signed-rotation-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_signed_rotation_driver.c"),
+         "-o", str(binary)],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
 
 
 def test_c_hosted_rustic_interpreter_builds_prefix_sums_with_prefix_sum_helper(tmp_path):
@@ -8717,6 +8816,8 @@ def test_c_hosted_rustic_interpreter_runs_array_reshape_showcase_fixture(tmp_pat
         ("chunk_count(rotate(range(5), 4), 2) * 100 + sum(take(rotate(range(5), 1), 3))", 306),
         ("let xs = chunk_sum(range(8), 3); len(xs) * 100 + xs[0] * 10 + xs[2]", 343),
         ("sum(window_sum(rotate_right(chunk_sum(range(9), 2), 2), 2))", 50),
+        ("let xs = rotate([1, 2, 3, 4], -1); len(xs) * 100 + xs[0] * 10 + xs[3]", 443),
+        ("sum(window_sum(rotate_right([1, 2, 3, 4, 5], -1), 2))", 27),
     ]
     for source, expected in cases:
         result = subprocess.run(
@@ -9199,7 +9300,6 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_reverse_take_arguments(tmp_
         "chunk_count([1])": "wrong argument count",
         "rotate(1, 1)": "expected array",
         "rotate([1], [1])": "expected integer",
-        "rotate([1], -1)": "expected integer",
         "rotate([1])": "wrong argument count",
         "chunk_sum(1, 1)": "expected array",
         "chunk_sum([1], [1])": "expected integer",
@@ -9208,7 +9308,6 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_reverse_take_arguments(tmp_
         "chunk_sum([1])": "wrong argument count",
         "rotate_right(1, 1)": "expected array",
         "rotate_right([1], [1])": "expected integer",
-        "rotate_right([1], -1)": "expected integer",
         "rotate_right([1])": "wrong argument count",
         "prefix_sum(1)": "expected array",
         "prefix_sum([1], 2)": "wrong argument count",
