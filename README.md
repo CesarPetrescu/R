@@ -34,6 +34,18 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
+`push(array, value)` and `set(array, index, value)` can reuse the storage of an unreferenced input created during the call's argument evaluation. For example, `sum(push([], 7))` returns `7` even with 63 other live arrays. Older inputs are kept through the rebuild: one may still be the previous `while` body result even if a later argument replaces its binding. Neither helper mutates its input or aliases. The [direct C API fixture](tests/fixtures/rustic_array_rebuild_slots_driver.c) demonstrates both slot boundaries and unchanged output on failure.
+
+`map`, `filter` and their indexed variants can reuse the slot of an unreferenced array created while evaluating their arguments. `fn inc(x){x+len([x])}; sum(map([4,8],inc))` returns `14` even with 63 other live arrays. The transforms keep older inputs during their own compaction: a later argument can clear a binding while its former array is still the result of a `while` body. Bound arrays and enclosing call arguments stay live; the 64-slot limit still applies. See the [strict-C99 boundary fixture](tests/fixtures/rustic_transform_array_slots_driver.c).
+
+Comma-separated array literals reuse slots for temporary arrays once each element's integer is known. `sum([len([7]), len([8])])` returns `2` with 62 other arrays live: the outer literal keeps one of the last two slots, and the two inner literals share the other. Live arrays still count toward the 64-slot limit. The [direct C API fixture](tests/fixtures/rustic_array_list_slot_driver.c) also checks an allocating index, real exhaustion, and unchanged output on error.
+
+`any(array, value)` and `all(array, value)` return boolean integers and reclaim unreferenced arrays created while evaluating their own arguments. With 63 other live arrays, `any([7], 7) + all([8], 8) + a62[0]` returns `64` in either evaluation order. Bindings, enclosing arguments, in-progress literals, and older loop results remain live. The [strict-C99 direct C API fixture](tests/fixtures/rustic_any_all_temporary_slot_driver.c) also checks saved arrays, full storage, diagnostics, skipped expressions, and unchanged output on failure.
+
+`chunk_count(array, n)` returns a scalar chunk count and reclaims unreferenced arrays created while evaluating its own arguments. With 63 other live arrays, `chunk_count([7], 1) + chunk_count([8], 1) + a62[0]` returns `64` in either evaluation order. Bindings, enclosing arguments, in-progress literals, and older loop results remain live. The [strict-C99 direct C API fixture](tests/fixtures/rustic_chunk_count_temporary_slot_driver.c) also checks saved arrays, false loop rechecks, full storage, diagnostics, skipped expressions, unchanged output on failure, and fresh-call recovery.
+
+`chunk_sum(array, n)` returns chunk sums and reclaims unreferenced arrays created while evaluating its own arguments before allocating the result. With 63 other live arrays, `chunk_sum([7], 1)[0] + a62[0]` returns `69`; when the input is already bound, `len([7]) + chunk_sum(a62, 1)[0]` still returns `63` by retaining fallback cleanup for older dead temporaries. The [strict-C99 direct C API fixture](tests/fixtures/rustic_chunk_sum_temporary_slot_driver.c) covers call-created and bound inputs, saved arrays, false loop rechecks, full storage, diagnostics, skipped expressions, unchanged output on failure, and fresh-call recovery.
+
 Use lowercase `true` and `false` in conditions, such as `if true && !false { 42 } else { 0 }`. They behave like the integers `1` and `0`, so they also work in function arguments and integer arrays; `&&` and `||` still short-circuit. Exact `true` and `false` are reserved as literals, not names or `match` patterns; longer identifiers such as `true2` and `false_flag` remain ordinary names. See the [C-host examples](tests/fixtures/rustic_boolean_literal_contract.txt) and [language contract](docs/rustic-language-contract.md#accepted-forms).
 
 Nested calls with integer or function arguments no longer consume the temporary array-reference budget for those arguments. Arrays passed earlier in a call stay live if a later argument compacts storage. The eight-argument, expression-depth, and array limits still apply. See the [C API regression](tests/fixtures/rustic_argument_array_roots_driver.c).
@@ -44,9 +56,11 @@ Array results from blocks and named functions survive trailing semicolons and de
 
 Directly indexed array literals can reuse a temporary slot after the element is read. With 63 arrays already live, `[1][0] + [2][0]` returns `3` using the one free slot. Index evaluation still keeps its base live, and an index that needs another array can still hit the 64-slot limit. See the [strict-C99 C API cases](tests/fixtures/rustic_index_slot_reuse_driver.c).
 
-Snapshot-based array transforms such as `reverse`, `sort`, and `take` can reuse a slot occupied by a temporary input created during the same call. With 63 other live arrays, `reverse(sort([3, 7]))[0]` returns `7` instead of reporting `too many bindings`. Bound arrays, enclosing call arguments, and array literals still being built keep their slots; older inputs that may still be a previous `while` body result remain live. A genuinely full store still returns an error without changing C API output. See the [strict-C99 host fixture](tests/fixtures/rustic_array_snapshot_slot_driver.c).
+`rotate(array, n)` and `rotate_right(array, n)` accept signed counts. Negative counts rotate in the opposite direction, and remainder-based normalization also handles host `LONG_MIN` without negating it. For example, `rotate([1, 2, 3, 4], -1)[0]` returns `4`, while `rotate_right([1, 2, 3, 4], -1)[0]` returns `2`; empty arrays remain empty. See the [reshape showcase](tests/fixtures/rustic_array_reshape_showcase.txt) and [strict-C99 C API driver](tests/fixtures/rustic_signed_rotation_driver.c).
 
 One `match` arm can handle several integer codes: `match 3 { 2 | 3 => 9, _ => 0 }` returns `9`. Closed inclusive ranges are also accepted: `match 3 { 1..=4 => 9, _ => 0 }` returns `9`, including negative and host-`long` boundary endpoints. Reversed bounds report `empty range pattern`, and overlapping literal/range or range/range patterns report `duplicate match pattern`; matching uses interval checks rather than iterating the range. Each alternative in an evaluated match is checked for syntax, host-`long` bounds, overlap and step budget, even after an earlier arm matches. `_` is still a stand-alone default; open-ended ranges, guards and arbitrary pattern expressions are not supported. See the [alternatives host cases](tests/fixtures/rustic_match_alternatives_contract.txt) and [range contract](tests/fixtures/rustic_match_range_contract.txt).
+
+Adjacent signed literals such as `-0xA` use one expression-factor frame whether evaluated or short-circuited. At the 64-frame boundary, `1 ||` followed by `-0xA` inside 63 pairs of parentheses returns `1`; `- 0xA` still needs a separate unary frame. Skipped literals check spelling without checking magnitude. The [strict-C99 boundary fixture](tests/fixtures/rustic_signed_literal_depth_driver.c) tests all four bases, malformed input and unchanged C API output on failure.
 
 For source arriving as a buffer slice, call `rustic_eval_expression_n(source, length, &result)` with the byte count, excluding any terminator. For example, `rustic_eval_expression_n("42*", 2, &result)` succeeds with `42` and ignores the `*`. The span must contain no NUL bytes. Both C entry points keep the 65,536-byte limit and leave the result unchanged on failure. See the [embedding contract](docs/rustic-language-contract.md#embedding-and-failures) and [C host example](tests/fixtures/rustic_source_span_driver.c).
 
@@ -54,7 +68,7 @@ Function values can be compared by identity with `==`/`!=`: `fn f(){1}; let alia
 
 Integer arrays support ordered, structural `==`/`!=`: `let xs=[1,2]; xs == push([1],2)` returns `1`. A snapshot of the left side survives right-side allocation or binding mutation. A comparison can reuse the last array slot for both temporary operands, so `[1] == [1] && [2] != [3]` works with 63 arrays still bound; 64 live arrays still leave no room for another allocation. Integer equality, short-circuit syntax checking and integer-only ordering are unchanged. Mixed array/scalar comparisons report `expected array` or `expected integer` according to the left operand, and failed C API calls retain their output value. See the [18-row host contract](tests/fixtures/rustic_array_equality_contract.txt) and [direct C API fixture](tests/fixtures/rustic_array_equality_driver.c). Array values still cannot be returned directly by the public `long`-only API.
 
-The nearest active scope determines what a name refers to. `let f=0; { fn f(){2}; f() }` returns `2` because the inner function hides the outer binding. This also applies when reading a name as a callback or using it as an assignment target: assignment cannot reach past the inner function to mutate `f`. At the same depth, a `let` binding or parameter still wins over a named function. See the [scope contract](tests/fixtures/rustic_nearest_scope_contract.txt). Function bodies still resolve free names against active scopes at call time; this does not add closures.
+The nearest active scope determines what a name refers to. `let f=0; { fn f(){2}; f() }` returns `2` because the inner function hides the outer binding. This also applies when reading a name as a callback or using it as an assignment target: assignment cannot reach past the inner function to mutate `f`. At the same lexical scope, a `let` binding or parameter still wins over a named function. See the [scope contract](tests/fixtures/rustic_nearest_scope_contract.txt). Function bodies now resolve free names in their declaration scopes rather than capturing caller locals: `let x=3; fn f(){x}; {let x=7; f()}` returns `3` for named and callback calls, while parameters still shadow captured bindings. Nested calls reject caller locals from other invocations. Assignment updates the captured binding, and arrays and recursion retain their existing behavior. Escaping a function or binding beyond its lexical scope remains expired; see the [18-row capture contract](tests/fixtures/rustic_lexical_capture_contract.txt) and [direct C API driver](tests/fixtures/rustic_lexical_capture_driver.c).
 
 User-declared names take priority over built-ins at call sites: `fn sum(x) { x + 1 }; sum(2)` returns `3`, while a bound non-function `let sum = 7; sum(2)` reports `expected function`. After an inner declaration leaves scope, the built-in `sum([1, 2])` works again if no other declaration shadows it. Call arguments retain their error precedence; short-circuited calls do not execute. See the [executable host contract](tests/fixtures/rustic_builtin_shadow_contract.txt) and [direct C API check](tests/fixtures/rustic_builtin_shadow_driver.c) for diagnostics and output-preservation behavior. Built-ins are not first-class function values.
 `<<` constructs permission flags from bit positions: `let read=1 << 0; let write=1 << 2; (read | write) & write` returns `4`. It binds between addition and bitwise AND, accepts only nonnegative host-`long` operands and a count below the sign bit, and checks the result against `LONG_MAX` before shifting. Out-of-range operands or counts return `integer overflow` without modifying C API output; skipped logical operands parse the same shift syntax without evaluating it. See the [21-row host contract](tests/fixtures/rustic_left_shift_contract.txt) and [portable strict-C99 direct API driver](tests/fixtures/rustic_left_shift_driver.c). Right shift and unary bitwise NOT are not implemented.
@@ -144,7 +158,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 615, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 314, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 622, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 321, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -156,7 +170,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 615 |
+| Completed backlog items | 622 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -165,7 +179,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 314 | 0 | None |
+| P1 | 321 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item

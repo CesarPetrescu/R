@@ -4,6 +4,11 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Fixed false array-slot exhaustion in `chunk_count` and `chunk_sum` calls by reclaiming unreferenced arrays created during argument evaluation. `chunk_sum` also preserves fallback cleanup for bound inputs when argument evaluation allocates no arrays, so an older dead temporary cannot block its result.
+- Fixed Rustic's grammar-only parser charging adjacent signed integer literals an extra nesting frame in short-circuited operands and unselected match arms.
+- Reclaim call-created temporary array inputs after taking a snapshot in `map`, `filter`, `map_indexed` and `filter_indexed`, so callbacks and their result can reuse slots. The transforms retain older inputs during compaction because they may still be the result of a `while` body.
+- Fixed Rustic `push` and `set` rejecting copies that can reuse a temporary input created during argument evaluation. Older inputs remain live through the rebuild, including an input whose binding is replaced during a loop recheck but which is still the last body result.
+- Fixed false array-slot exhaustion when sequential elements of a comma-separated literal use temporary arrays. Bindings and other live arrays still count toward the slot limit.
 - Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting the result, allowing composed extrema to reuse temporary slots at the 64-array limit while preserving bindings, enclosing roots and older loop results.
 - Fixed spurious array-slot exhaustion in snapshot-based transforms such as `reverse`, `sort`, and `take` by reclaiming temporary inputs created during the call after taking their snapshots, while preserving older inputs, live bindings, enclosing roots and existing diagnostics.
 - Added lowercase `true` and `false` expression literals, represented by the integers `1` and `0`. The exact spellings are no longer valid Rustic declaration names; longer identifiers such as `false_flag` still work.
