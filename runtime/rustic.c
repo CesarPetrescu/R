@@ -1513,13 +1513,16 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (!value_as_integer(parser, arguments[1], &rotation_count)) {
                         return integer_value(0);
                     }
-                    if (rotation_count < 0) {
-                        parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
-                        return integer_value(0);
-                    }
                 }
 
                 source_count = source_array->element_count;
+                if ((rotating || rotating_right) && source_count > 0) {
+                    /* Normalize signed counts without negating LONG_MIN. */
+                    rotation_count %= (long)source_count;
+                    if (rotation_count < 0) {
+                        rotation_count += (long)source_count;
+                    }
+                }
                 for (element_index = 0; element_index < source_count; element_index++) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
