@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Fixed false array-slot exhaustion in `range(n)` when computing `n` creates a temporary array that is no longer live. Live bindings and enclosing expression values still count toward the limit.
 - Fix array element assignment at the 64-slot limit when the overwritten binding is the only remaining reference to its array. Aliases and arrays still needed by enclosing expressions remain live.
 - Fixed false array-slot exhaustion in `chunk_count` and `chunk_sum` calls by reclaiming unreferenced arrays created during argument evaluation. `chunk_sum` also preserves fallback cleanup for bound inputs when argument evaluation allocates no arrays, so an older dead temporary cannot block its result.
 - Fixed Rustic's grammar-only parser charging adjacent signed integer literals an extra nesting frame in short-circuited operands and unselected match arms.

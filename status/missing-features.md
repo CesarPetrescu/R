@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Reclaim dead array temporaries created while evaluating `range(n)` at capacity, so `sum(range(len([7,8,9])))` works with one free slot; preserve live and older values, genuine exhaustion, lazy evaluation, and C API output/recovery in a strict-C99 host fixture.
 - [x] Reuse array slots in copy-on-write `name[index] = integer` when an overwritten binding is the last reference, preserving aliases, active expression roots, original elements after RHS rebinding, diagnostic order and unchanged C API output on genuine exhaustion.
 - [x] Let snapshot-based array transforms reuse the slots of unreferenced temporary inputs created during the same call, while preserving older inputs that may be prior loop results, live bindings, aliases, enclosing roots and in-progress literals; verify genuine exhaustion, diagnostics, unchanged C API output and recovery in strict C99.
 - [x] Reclaim unreferenced array arguments in `chunk_count(array, n)` and `chunk_sum(array, n)` after producing their scalar count or before allocating the chunk-sum result, allowing calls to reuse the last free slot with 63 live arrays while preserving bindings, enclosing roots, in-progress literals and older loop results. Preserve fallback cleanup for bound chunk-sum inputs and verify evaluation order, diagnostics, skipped grammar and C API output with strict-C99 host fixtures.
