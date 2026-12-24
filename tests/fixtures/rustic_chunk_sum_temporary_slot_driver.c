@@ -66,6 +66,8 @@ int main(void) {
     /* Full storage still rejects a new result; bound inputs remain valid. */
     ok &= check(64, "chunk_sum([7],1)", RUSTIC_ERR_TOO_MANY_BINDINGS, 0);
     ok &= check(63, "chunk_sum(a62,1)[0]+a0[0]", RUSTIC_OK, 62);
+    /* A bound input must not suppress cleanup of an older dead temporary. */
+    ok &= check(63, "len([7])+chunk_sum(a62,1)[0]", RUSTIC_OK, 63);
 
     /* Errors and skipped expressions retain their existing contracts. */
     ok &= check(63, "chunk_sum(a62,[8])", RUSTIC_ERR_EXPECTED_INTEGER, 0);
