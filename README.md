@@ -34,6 +34,8 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
+An executed `break;` or `continue;` inside a loop-body expression abandons the unfinished expression and skips the rest of that iteration. For example, `let x=3; while 1 { x={ break; }; x=9; }; x` returns `3`: neither assignment completes. A standalone block or selected `if`/`match` branch can pass on its last completed value. `while 1 { 7; { 0; break; }; }` returns `0`, but `while 1 { 7; 3 + { 0; break; }; }` returns `7` because the addition never finishes. This also works for arrays (`let a=[5]; sum({while 1{{a;break;};}})` returns `5`) and function references whose declarations are still in scope. See the [loop-control expression contract](tests/fixtures/rustic_loop_control_expression_contract.txt).
+
 `range(n)` can reuse a temporary array consumed while computing `n`. With 63 bound arrays, `sum(range(len([7, 8, 9])))` still returns `3`: the temporary and the result do not need to be live at the same time. An actually full store still reports `too many bindings`, without changing the C API output. The [executable C API fixture](tests/fixtures/rustic_range_length_slot_driver.c) also checks nested calls and array literals.
 
 `zip_with(left, right, fn)` snapshots both integer arrays before invoking the two-argument callback and pairs elements up to the shorter length. An unbound input can free its slot before the callback runs, so `fn pair(x,y){x+y+len([x])}` can allocate even when its inputs filled the last slot. A first `while` condition can also reuse a slot consumed by an earlier operand such as `len([4])`; during a recheck with an array-valued prior result, the helper still keeps slots that predate the condition. Exhausting the available slots reports `too many bindings` and leaves the C API output unchanged. See the [C API regression fixture](tests/fixtures/rustic_zip_with_input_lifetime_driver.c).
@@ -162,7 +164,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 624, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 323, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 625, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 324, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -174,7 +176,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 624 |
+| Completed backlog items | 625 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -183,7 +185,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 323 | 0 | None |
+| P1 | 324 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item

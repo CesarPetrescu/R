@@ -477,6 +477,133 @@ int main(void) {
             RUSTIC_OK || out != 1) {
         return 106;
     }
+    out = 42;
+    {
+        char skipped[640];
+        int written = snprintf(skipped, sizeof(skipped), "let x=3; while 1 { x=({ break; });%512s9; }; x", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
+            return 113;
+        }
+    }
+    if (rustic_eval_expression("let x=3; while 1 { x=({ break; }); 9; }; x", &out) != RUSTIC_OK || out != 3) {
+        return 114;
+    }
+    {
+        char skipped[640];
+        /* Four reached statements plus the 508-byte remainder "} else { ...0};"
+         * use exactly 512 steps. Only the loop body's closing brace is free. */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%497s0};}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 7) {
+            fputs("skipped else must fit at exactly 512 steps\n", stderr);
+            return 115;
+        }
+        written = snprintf(skipped, sizeof(skipped), "while 1 {7; if 1 {break;} else {%498s0};}", "");
+        out = 42;
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
+            fputs("skipped else must charge its keyword and preserve output on exhaustion\n", stderr);
+            return 116;
+        }
+    }
+    if (rustic_eval_expression("if 1 {7} else {1/0}", &out) != RUSTIC_OK || out != 7) {
+        return 117;
+    }
+    {
+        char skipped[640];
+        /* Four reached statements, padding, the inner '}' and its ';'. */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7;{break;%506s};}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 7) {
+            fputs("nested break suffix must fit at exactly 512 steps\n", stderr);
+            return 118;
+        }
+        written = snprintf(skipped, sizeof(skipped), "while 1 {7;{break;%507s};}", "");
+        out = 42;
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
+            fputs("nested closing brace must charge a step after break\n", stderr);
+            return 119;
+        }
+    }
+    {
+        char skipped[640];
+        /* Five reached statements, padding, the inner '}' and its ';'.
+         * The next condition is false and the skipped body adds no steps. */
+        int written = snprintf(skipped, sizeof(skipped),
+                "let i=0;while !i{i=1;{continue;%505s};}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 1) {
+            fputs("nested continue suffix must fit at exactly 512 steps\n", stderr);
+            return 120;
+        }
+        written = snprintf(skipped, sizeof(skipped),
+                "let i=0;while !i{i=1;{continue;%506s};}", "");
+        out = 42;
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 42) {
+            fputs("nested closing brace must charge a step after continue\n", stderr);
+            return 121;
+        }
+    }
+    {
+        char skipped[640];
+        /* Three reached statements; the direct loop-body terminator is not charged. */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7;break;%509s}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 7) {
+            fputs("a direct break must not charge the loop-body terminator\n", stderr);
+            return 122;
+        }
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 123;
+    }
+    {
+        char skipped[640];
+        /* Five reached statements, the inner '}', and the suffix " ) );". */
+        int written = snprintf(skipped, sizeof(skipped), "while 1 {7;(({5;break;}%501s ) );}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 5) {
+            fputs("grouped loop result must survive at exactly 512 steps\n", stderr);
+            return 124;
+        }
+        written = snprintf(skipped, sizeof(skipped), "while 1 {7;(({5;break;}%502s ) );}", "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 5) {
+            fputs("grouping delimiters and spaces must charge the suffix budget\n", stderr);
+            return 125;
+        }
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 126;
+    }
+    {
+        char skipped[640];
+        /* Seven reached steps, the inner '}', and the suffix " ) );". */
+        const char *grouped = "sum({while 1{7;(({let a=[5];a;break;}%*s ) );}})";
+        int written = snprintf(skipped, sizeof(skipped), grouped, 499, "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_OK || out != 5) {
+            fputs("grouped array loop result must survive at exactly 512 steps\n", stderr);
+            return 127;
+        }
+        written = snprintf(skipped, sizeof(skipped), grouped, 500, "");
+        if (written < 0 || (size_t)written >= sizeof(skipped) ||
+                rustic_eval_expression(skipped, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 5) {
+            fputs("grouped array loop result must charge the full suffix\n", stderr);
+            return 128;
+        }
+    }
+    if (rustic_eval_expression("let g={while 1{{fn f(){5};f;break;};}}; fn h(){9}; g()", &out) !=
+            RUSTIC_ERR_UNDEFINED_IDENTIFIER || out != 5) {
+        fputs("forwarding a function must not revive an expired handle or write output\n", stderr);
+        return 129;
+    }
+    if (rustic_eval_expression("6 * 7", &out) != RUSTIC_OK || out != 42) {
+        return 130;
+    }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
 }

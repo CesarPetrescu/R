@@ -90,10 +90,11 @@ typedef enum RusticStatus {
  * factors; exceeding it reports STEP_LIMIT_EXCEEDED (also used for the
  * independent 512-step execution budget).
  * Scanning the unreachable remainder of a loop body after break/continue
- * charges one budget step per source byte (including selected match/if paths
- * and their intervening whitespace).
- * The string entry point requires a NUL-terminated source. Both entry points
- * report STEP_LIMIT_EXCEEDED for source lengths above 65,536 bytes.
+ * charges one budget step per source byte, including nested closing braces,
+ * selected match/if paths and whitespace, up to but not including the
+ * active loop body's closing brace. The string entry point requires a
+ * NUL-terminated source. Both entry points report STEP_LIMIT_EXCEEDED for
+ * source lengths above 65,536 bytes.
  * A NULL source or output pointer reports INVALID_ARGUMENT before parsing.
  * rotate(array, n) and rotate_right(array, n) accept signed counts; negative
  * counts rotate in the opposite direction using remainder normalization,
