@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Release arrays held only by superseded same-scope `let` declarations after the initializer and semicolon; preserve aliases, outer bindings, statement results, and genuine capacity errors with a strict-C99 C API fixture.
 - [x] Propagate selected `break;` and `continue;` through evaluated operands, call arguments, array elements and indices, conditions, declarations and assignments without completing the interrupted operation or evaluating the remaining body; preserve prior effects and explicitly completed standalone integer, array and function results through selected branches and groups without reviving expired function references, charge nested closing braces and parentheses and skipped `else` keywords, and cover array-slot cleanup, exact step boundaries and C API recovery with strict-C99 host tests.
 - [x] Reclaim dead array temporaries created while evaluating `range(n)` at capacity, so `sum(range(len([7,8,9])))` works with one free slot; preserve live and older values, genuine exhaustion, lazy evaluation, and C API output/recovery in a strict-C99 host fixture.
 - [x] Reuse array slots in copy-on-write `name[index] = integer` when an overwritten binding is the last reference, preserving aliases, active expression roots, original elements after RHS rebinding, diagnostic order and unchanged C API output on genuine exhaustion.
