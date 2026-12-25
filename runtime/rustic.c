@@ -952,6 +952,7 @@ static struct Value parse_while_statement(struct Parser *parser) {
     struct Value condition_value;
     const size_t enclosing_array_floor = parser->while_condition_array_floor;
     struct Value value = integer_value(0);
+    int continue_exhausted = 0;
 
     parser->cursor += 5;
     condition_start = parser->cursor;
@@ -993,17 +994,17 @@ static struct Value parse_while_statement(struct Parser *parser) {
         }
 
         if (condition == 0) {
-            /* Preserve main's exact-boundary behavior: after the unreachable
-             * suffix exhausts the budget, a false loop body adds no steps.
-             * Validate its grammar with a temporary counter and restore the
-             * original accounting. */
-            size_t saved_steps = parser->steps_remaining;
             int skipped;
-            if (saved_steps == 0) {
+            if (continue_exhausted && parser->steps_remaining == 0) {
+                /* Preserve the exact-boundary recheck after a continued
+                 * iteration; other false bodies spend the shared budget. */
+                size_t saved_steps = parser->steps_remaining;
                 parser->steps_remaining = (size_t)-1;
+                skipped = skip_statement_block(parser);
+                parser->steps_remaining = saved_steps;
+            } else {
+                skipped = skip_statement_block(parser);
             }
-            skipped = skip_statement_block(parser);
-            parser->steps_remaining = saved_steps;
             if (!skipped) {
                 return integer_value(0);
             }
@@ -1026,7 +1027,10 @@ static struct Value parse_while_statement(struct Parser *parser) {
             return value;
         }
         if (parser->loop_control == LOOP_CONTROL_CONTINUE) {
+            continue_exhausted = parser->steps_remaining == 0;
             parser->loop_control = LOOP_CONTROL_NONE;
+        } else {
+            continue_exhausted = 0;
         }
     }
 

@@ -1965,6 +1965,24 @@ def test_c_hosted_rustic_interpreter_skipped_body_respects_step_budget(tmp_path)
     assert "step limit exceeded" in result.stderr
 
 
+def test_c_hosted_rustic_interpreter_charges_cumulative_false_while_bodies(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = ("while 0 { " + "1; " * 400 + "}; ") * 20 + "9"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 2, result
+    assert result.stdout == ""
+    assert result.stderr == f"step limit exceeded: {source}\n"
+
+
+def test_c_hosted_rustic_interpreter_rejects_false_while_body_after_budget_exhaustion(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "1; " * 511 + "while 0 { " + "1; " * 1000 + "}"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 2, result
+    assert result.stdout == ""
+    assert result.stderr == f"step limit exceeded: {source}\n"
+
+
 def test_c_hosted_rustic_interpreter_bounds_nested_skipped_while_bodies(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "1; " * 511 + "while 0 { " * 5000 + "1" + "}" * 5000
