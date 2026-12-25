@@ -12,3 +12,13 @@ if 0 { fn double(a) { a * 2 }; 3 } else { 7 } => 7
 let x = 3; while 0 { x = x / 0; }; x => 3
 if 1 { 7 } else { [1, 2][9] + missing } => 7
 if 0 { match 1 { 1 => 2, _ => 3 + 4 } } else { 7 } => 7
+if 0 { let true = 1; 2 } else { 3 } => ERROR:expected identifier
+if 0 { let false = 1; 2 } else { 3 } => ERROR:expected identifier
+if 0 { fn true() { 1 }; 2 } else { 3 } => ERROR:expected identifier
+if 0 { fn f(true) { true }; 2 } else { 3 } => ERROR:expected identifier
+if 0 { true = 1; } else { 2 } => ERROR:expected operator
+if 0 { 1 = 2; } else { 3 } => ERROR:expected operator
+if 0 { let true2 = 1; true2 } else { 3 } => 3
+if 0 { fn true2(value) { value }; 2 } else { 3 } => 3
+if 0 { fn f(true2) { true2 }; 2 } else { 3 } => 3
+if 0 { true == 1; } else { 2 } => 2

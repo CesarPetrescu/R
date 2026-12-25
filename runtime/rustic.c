@@ -6533,7 +6533,7 @@ static int skip_statement_block(struct Parser *parser) {
         if (cursor_starts_keyword(parser, "let")) {
             char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
             parser->cursor += 3;
-            if (!parse_identifier(parser, name, sizeof(name))) {
+            if (!parse_declaration_name(parser, name, sizeof(name))) {
                 return 0;
             }
             skip_spaces(parser);
@@ -6558,7 +6558,7 @@ static int skip_statement_block(struct Parser *parser) {
             char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
             size_t parameters = 0;
             parser->cursor += 2;
-            if (!parse_identifier(parser, name, sizeof(name))) {
+            if (!parse_declaration_name(parser, name, sizeof(name))) {
                 return 0;
             }
             skip_spaces(parser);
@@ -6574,7 +6574,7 @@ static int skip_statement_block(struct Parser *parser) {
                         parser->status = RUSTIC_ERR_WRONG_ARGUMENT_COUNT;
                         return 0;
                     }
-                    if (!parse_identifier(parser, name, sizeof(name))) {
+                    if (!parse_declaration_name(parser, name, sizeof(name))) {
                         return 0;
                     }
                     skip_spaces(parser);
@@ -6619,7 +6619,8 @@ static int skip_statement_block(struct Parser *parser) {
             parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
             return 0;
         }
-        if (is_identifier_start(*parser->cursor)) {
+        if (is_identifier_start(*parser->cursor) &&
+            boolean_literal_length(parser, NULL) == 0) {
             const char *start = parser->cursor;
             char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
             if (!parse_identifier(parser, name, sizeof(name))) {
@@ -6673,6 +6674,10 @@ static int skip_statement_block(struct Parser *parser) {
         }
         saw_statement = 1;
         skip_spaces(parser);
+        if (*parser->cursor == '=' && parser->cursor[1] != '=') {
+            parser->status = RUSTIC_ERR_EXPECTED_OPERATOR;
+            return 0;
+        }
         if (*parser->cursor == ';') {
             parser->cursor++;
             continue;
