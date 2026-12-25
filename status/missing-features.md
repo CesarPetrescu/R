@@ -338,6 +338,8 @@ Prioritized backlog for autonomous implementation.
 - [x] Diagnose repeated numeric patterns in evaluated `match` arms, even after an earlier match, with `RUSTIC_ERR_DUPLICATE_MATCH_PATTERN`; cover signed-zero aliases, nesting, lazy whole matches, unchanged C API output and a separate step-budget fixture of distinct arms.
 - [x] Allow `name[index] = integer` for bound arrays as copy-on-write element assignment; preserve aliases, evaluate the index only once, check type/bounds, keep the base live through nested allocations, and preserve C API output on failure with a host fixture.
 
+- [x] Reject malformed statements in unselected `if`/`else` and zero-iteration `while` bodies without evaluating their effects; check nested blocks, bindings, assignments, loop syntax, function signatures and match arms, validate skipped loop-control terminators, reject nested indexed lvalues, bound nested skipped statement recursion at 64 frames, preserve C API output on error, and bound skipped traversal by the step budget.
+
 ## P2 — project quality
 
 - [x] Improve README with real usage examples.

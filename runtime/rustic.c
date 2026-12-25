@@ -15,6 +15,7 @@
 #define RUSTIC_MAX_STEPS 512
 #define RUSTIC_MAX_SOURCE_LENGTH 65536
 #define RUSTIC_MAX_EXPRESSION_DEPTH 64
+#define RUSTIC_MAX_STATEMENT_DEPTH 64
 #define RUSTIC_MAX_ARRAY_ROOTS 64
 
 enum ValueKind {
@@ -97,6 +98,7 @@ struct Parser {
     size_t oldest_zip_reclaimed_id;
     size_t steps_remaining;
     size_t expression_depth;
+    size_t statement_depth;
     size_t loop_depth;
     enum LoopControl loop_control;
     struct Value *array_roots;
@@ -562,6 +564,7 @@ static void pop_scope_preserving_value(struct Parser *parser, struct Value *valu
 static struct Value parse_expression(struct Parser *parser);
 static struct Value parse_statement_sequence(struct Parser *parser, char terminator);
 static int skip_expression_operand(struct Parser *parser);
+static int skip_statement_block(struct Parser *parser);
 
 static int skip_block(struct Parser *parser) {
     size_t depth = 0;
@@ -646,7 +649,7 @@ static struct Value parse_if_expression(struct Parser *parser) {
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
-    } else if (!skip_block(parser)) {
+    } else if (!skip_statement_block(parser)) {
         return integer_value(0);
     }
 
@@ -673,7 +676,7 @@ static struct Value parse_if_expression(struct Parser *parser) {
         if (parser->status != RUSTIC_OK) {
             return integer_value(0);
         }
-    } else if (!skip_block(parser)) {
+    } else if (!skip_statement_block(parser)) {
         return integer_value(0);
     }
 
@@ -949,6 +952,7 @@ static struct Value parse_while_statement(struct Parser *parser) {
     struct Value condition_value;
     const size_t enclosing_array_floor = parser->while_condition_array_floor;
     struct Value value = integer_value(0);
+    int continue_exhausted = 0;
 
     parser->cursor += 5;
     condition_start = parser->cursor;
@@ -990,7 +994,18 @@ static struct Value parse_while_statement(struct Parser *parser) {
         }
 
         if (condition == 0) {
-            if (!skip_block(parser)) {
+            int skipped;
+            if (continue_exhausted && parser->steps_remaining == 0) {
+                /* Preserve the exact-boundary recheck after a continued
+                 * iteration; other false bodies spend the shared budget. */
+                size_t saved_steps = parser->steps_remaining;
+                parser->steps_remaining = (size_t)-1;
+                skipped = skip_statement_block(parser);
+                parser->steps_remaining = saved_steps;
+            } else {
+                skipped = skip_statement_block(parser);
+            }
+            if (!skipped) {
                 return integer_value(0);
             }
             return value;
@@ -1012,7 +1027,10 @@ static struct Value parse_while_statement(struct Parser *parser) {
             return value;
         }
         if (parser->loop_control == LOOP_CONTROL_CONTINUE) {
+            continue_exhausted = parser->steps_remaining == 0;
             parser->loop_control = LOOP_CONTROL_NONE;
+        } else {
+            continue_exhausted = 0;
         }
     }
 
@@ -6079,6 +6097,97 @@ static int skip_index_postfix(struct Parser *parser) {
 
 static int skip_factor_expression_impl(struct Parser *parser);
 
+static int skip_match_literal(struct Parser *parser) {
+    const char *cursor = parser->cursor;
+    unsigned long base;
+
+    if (!starts_integer_token(cursor)) {
+        parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+        return 0;
+    }
+    if (*cursor == '-') {
+        cursor++;
+    }
+    base = integer_token_base(cursor);
+    if (base != 10UL) {
+        cursor += 2;
+        if (integer_digit(*cursor, base) < 0) {
+            parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+            return 0;
+        }
+    }
+    while (integer_token_digit(cursor, base)) {
+        cursor++;
+    }
+    parser->cursor = cursor;
+    return 1;
+}
+
+static int skip_match_arms(struct Parser *parser) {
+    skip_spaces(parser);
+    if (*parser->cursor != '{') {
+        parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+        return 0;
+    }
+    parser->cursor++;
+    while (parser->status == RUSTIC_OK) {
+        if (!consume_step(parser)) {
+            return 0;
+        }
+        skip_spaces(parser);
+        if (*parser->cursor == '}') {
+            parser->cursor++;
+            return 1;
+        }
+        if (*parser->cursor == '_') {
+            parser->cursor++;
+        } else {
+            for (;;) {
+                if (!skip_match_literal(parser)) {
+                    return 0;
+                }
+                skip_spaces(parser);
+                if (parser->cursor[0] == '.' && parser->cursor[1] == '.' &&
+                        parser->cursor[2] == '=') {
+                    parser->cursor += 3;
+                    skip_spaces(parser);
+                    if (!skip_match_literal(parser)) {
+                        return 0;
+                    }
+                    skip_spaces(parser);
+                }
+                if (*parser->cursor != '|') {
+                    break;
+                }
+                if (!consume_step(parser)) {
+                    return 0;
+                }
+                parser->cursor++;
+                skip_spaces(parser);
+            }
+        }
+        skip_spaces(parser);
+        if (parser->cursor[0] != '=' || parser->cursor[1] != '>') {
+            parser->status = RUSTIC_ERR_EXPECTED_EQUALS;
+            return 0;
+        }
+        parser->cursor += 2;
+        if (!skip_expression_operand(parser)) {
+            return 0;
+        }
+        skip_spaces(parser);
+        if (*parser->cursor == ',') {
+            parser->cursor++;
+            continue;
+        }
+        if (*parser->cursor != '}') {
+            parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+            return 0;
+        }
+    }
+    return 0;
+}
+
 static int skip_factor_expression(struct Parser *parser) {
     int success;
     if (parser->expression_depth >= RUSTIC_MAX_EXPRESSION_DEPTH) {
@@ -6121,7 +6230,7 @@ static int skip_factor_expression_impl(struct Parser *parser) {
         return skip_factor_expression(parser);
     }
     if (*parser->cursor == '{') {
-        return skip_block(parser) && skip_index_postfix(parser);
+        return skip_statement_block(parser) && skip_index_postfix(parser);
     }
     if (cursor_starts_keyword(parser, "if")) {
         parser->cursor += 2;
@@ -6129,7 +6238,7 @@ static int skip_factor_expression_impl(struct Parser *parser) {
             return 0;
         }
         skip_spaces(parser);
-        if (!skip_block(parser)) {
+        if (!skip_statement_block(parser)) {
             return 0;
         }
         skip_spaces(parser);
@@ -6138,15 +6247,14 @@ static int skip_factor_expression_impl(struct Parser *parser) {
             return 0;
         }
         parser->cursor += 4;
-        return skip_block(parser) && skip_index_postfix(parser);
+        return skip_statement_block(parser) && skip_index_postfix(parser);
     }
     if (cursor_starts_keyword(parser, "match")) {
         parser->cursor += 5;
         if (!skip_expression_operand(parser)) {
             return 0;
         }
-        skip_spaces(parser);
-        return skip_block(parser) && skip_index_postfix(parser);
+        return skip_match_arms(parser) && skip_index_postfix(parser);
     }
     if (*parser->cursor == '[') {
         parser->cursor++;
@@ -6392,6 +6500,235 @@ static int skip_expression_operand(struct Parser *parser) {
         }
     }
     return 1;
+}
+
+/* Grammar-only statement traversal, wrapped with a recursion bound below. */
+static int skip_statement_block_impl(struct Parser *parser) {
+    int saw_statement = 0;
+
+    skip_spaces(parser);
+    if (*parser->cursor != '{') {
+        parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+        return 0;
+    }
+    parser->cursor++;
+    while (parser->status == RUSTIC_OK) {
+        if (!consume_step(parser)) {
+            return 0;
+        }
+        skip_spaces(parser);
+        if (*parser->cursor == '}') {
+            if (!saw_statement) {
+                parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+                return 0;
+            }
+            parser->cursor++;
+            return 1;
+        }
+        if (*parser->cursor == '\0') {
+            parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+            return 0;
+        }
+        if (cursor_starts_keyword(parser, "let")) {
+            char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
+            parser->cursor += 3;
+            if (!parse_declaration_name(parser, name, sizeof(name))) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (*parser->cursor != '=') {
+                parser->status = RUSTIC_ERR_EXPECTED_EQUALS;
+                return 0;
+            }
+            parser->cursor++;
+            if (!skip_expression_operand(parser)) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (*parser->cursor != ';') {
+                parser->status = RUSTIC_ERR_EXPECTED_SEMICOLON;
+                return 0;
+            }
+            parser->cursor++;
+            saw_statement = 1;
+            continue;
+        }
+        if (cursor_starts_keyword(parser, "fn")) {
+            char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
+            size_t parameters = 0;
+            parser->cursor += 2;
+            if (!parse_declaration_name(parser, name, sizeof(name))) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (*parser->cursor != '(') {
+                parser->status = RUSTIC_ERR_EXPECTED_CLOSING_PAREN;
+                return 0;
+            }
+            parser->cursor++;
+            skip_spaces(parser);
+            if (*parser->cursor != ')') {
+                while (parser->status == RUSTIC_OK) {
+                    if (parameters++ >= RUSTIC_MAX_PARAMETERS) {
+                        parser->status = RUSTIC_ERR_WRONG_ARGUMENT_COUNT;
+                        return 0;
+                    }
+                    if (!parse_declaration_name(parser, name, sizeof(name))) {
+                        return 0;
+                    }
+                    skip_spaces(parser);
+                    if (*parser->cursor != ',') {
+                        break;
+                    }
+                    parser->cursor++;
+                }
+            }
+            skip_spaces(parser);
+            if (*parser->cursor != ')') {
+                parser->status = RUSTIC_ERR_EXPECTED_CLOSING_PAREN;
+                return 0;
+            }
+            parser->cursor++;
+            if (!skip_block(parser)) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (*parser->cursor != ';') {
+                parser->status = RUSTIC_ERR_EXPECTED_SEMICOLON;
+                return 0;
+            }
+            parser->cursor++;
+            saw_statement = 1;
+            continue;
+        }
+        if (cursor_starts_keyword(parser, "break") ||
+            cursor_starts_keyword(parser, "continue")) {
+            size_t keyword_length = cursor_starts_keyword(parser, "break") ? 5 : 8;
+            parser->cursor += keyword_length;
+            skip_spaces(parser);
+            if (*parser->cursor != ';') {
+                parser->status = RUSTIC_ERR_EXPECTED_SEMICOLON;
+                return 0;
+            }
+            parser->cursor++;
+            saw_statement = 1;
+            continue;
+        }
+        if (cursor_starts_keyword(parser, "while")) {
+            parser->cursor += 5;
+            if (!skip_expression_operand(parser) || !skip_statement_block(parser)) {
+                return 0;
+            }
+            saw_statement = 1;
+            skip_spaces(parser);
+            if (*parser->cursor == ';') {
+                parser->cursor++;
+                continue;
+            }
+            if (*parser->cursor == '}') {
+                continue;
+            }
+            parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+            return 0;
+        }
+        if (is_identifier_start(*parser->cursor) &&
+            boolean_literal_length(parser, NULL) == 0) {
+            const char *start = parser->cursor;
+            char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
+            if (!parse_identifier(parser, name, sizeof(name))) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (*parser->cursor == '=' && parser->cursor[1] != '=') {
+                parser->cursor++;
+                if (!skip_expression_operand(parser)) {
+                    return 0;
+                }
+                saw_statement = 1;
+                skip_spaces(parser);
+                if (*parser->cursor == ';') {
+                    parser->cursor++;
+                    continue;
+                }
+                if (*parser->cursor == '}') {
+                    continue;
+                }
+                parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+                return 0;
+            }
+            if (*parser->cursor == '[') {
+                /* Only one index is an assignable lvalue. If another postfix
+                 * follows, fall through to expression parsing, which rejects
+                 * the subsequent single '=' instead of accepting a nested
+                 * assignment target. */
+                parser->cursor++;
+                if (!skip_expression_operand(parser)) {
+                    return 0;
+                }
+                skip_spaces(parser);
+                if (*parser->cursor != ']') {
+                    parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACKET;
+                    return 0;
+                }
+                parser->cursor++;
+                skip_spaces(parser);
+                if (*parser->cursor == '=' && parser->cursor[1] != '=') {
+                    parser->cursor++;
+                    if (!skip_expression_operand(parser)) {
+                        return 0;
+                    }
+                    saw_statement = 1;
+                    skip_spaces(parser);
+                    if (*parser->cursor == ';') {
+                        parser->cursor++;
+                        continue;
+                    }
+                    if (*parser->cursor == '}') {
+                        continue;
+                    }
+                    parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+                    return 0;
+                }
+            }
+            parser->cursor = start;
+        }
+        if (!skip_expression_operand(parser)) {
+            return 0;
+        }
+        saw_statement = 1;
+        skip_spaces(parser);
+        if (*parser->cursor == '=' && parser->cursor[1] != '=') {
+            parser->status = RUSTIC_ERR_EXPECTED_OPERATOR;
+            return 0;
+        }
+        if (*parser->cursor == ';') {
+            parser->cursor++;
+            continue;
+        }
+        if (*parser->cursor != '}') {
+            parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+            return 0;
+        }
+    }
+    return 0;
+}
+
+/* Parse statements in an unselected control-flow body without evaluating them.
+ * Pending loop control retains the established byte-budgeted suffix scan. */
+static int skip_statement_block(struct Parser *parser) {
+    int result;
+
+    if (parser->loop_control != LOOP_CONTROL_NONE) {
+        return skip_block(parser);
+    }
+    if (parser->statement_depth >= RUSTIC_MAX_STATEMENT_DEPTH) {
+        parser->status = RUSTIC_ERR_STEP_LIMIT_EXCEEDED;
+        return 0;
+    }
+    parser->statement_depth++;
+    result = skip_statement_block_impl(parser);
+    parser->statement_depth--;
+    return result;
 }
 
 static struct Value parse_logical_and_expression(struct Parser *parser) {
@@ -6998,6 +7335,7 @@ static RusticStatus eval_terminated_source(const char *source, long *out_value) 
     parser.oldest_zip_reclaimed_id = 0;
     parser.steps_remaining = RUSTIC_MAX_STEPS;
     parser.expression_depth = 0;
+    parser.statement_depth = 0;
     parser.loop_depth = 0;
     parser.loop_control = LOOP_CONTROL_NONE;
     parser.array_roots = NULL;
