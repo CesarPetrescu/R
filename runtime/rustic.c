@@ -15,6 +15,7 @@
 #define RUSTIC_MAX_STEPS 512
 #define RUSTIC_MAX_SOURCE_LENGTH 65536
 #define RUSTIC_MAX_EXPRESSION_DEPTH 64
+#define RUSTIC_MAX_STATEMENT_DEPTH 64
 #define RUSTIC_MAX_ARRAY_ROOTS 64
 
 enum ValueKind {
@@ -97,6 +98,7 @@ struct Parser {
     size_t oldest_zip_reclaimed_id;
     size_t steps_remaining;
     size_t expression_depth;
+    size_t statement_depth;
     size_t loop_depth;
     enum LoopControl loop_control;
     struct Value *array_roots;
@@ -6496,16 +6498,9 @@ static int skip_expression_operand(struct Parser *parser) {
     return 1;
 }
 
-/* Parse the statements in an unselected control-flow body without evaluating them. */
-static int skip_statement_block(struct Parser *parser) {
+/* Grammar-only statement traversal, wrapped with a recursion bound below. */
+static int skip_statement_block_impl(struct Parser *parser) {
     int saw_statement = 0;
-
-    /* A pending break/continue keeps the established byte-budgeted
-     * unreachable-suffix scan, including whitespace, instead of the
-     * grammar-only scanner used for ordinary lazy branches. */
-    if (parser->loop_control != LOOP_CONTROL_NONE) {
-        return skip_block(parser);
-    }
 
     skip_spaces(parser);
     if (*parser->cursor != '{') {
@@ -6602,6 +6597,19 @@ static int skip_statement_block(struct Parser *parser) {
             saw_statement = 1;
             continue;
         }
+        if (cursor_starts_keyword(parser, "break") ||
+            cursor_starts_keyword(parser, "continue")) {
+            size_t keyword_length = cursor_starts_keyword(parser, "break") ? 5 : 8;
+            parser->cursor += keyword_length;
+            skip_spaces(parser);
+            if (*parser->cursor != ';') {
+                parser->status = RUSTIC_ERR_EXPECTED_SEMICOLON;
+                return 0;
+            }
+            parser->cursor++;
+            saw_statement = 1;
+            continue;
+        }
         if (cursor_starts_keyword(parser, "while")) {
             parser->cursor += 5;
             if (!skip_expression_operand(parser) || !skip_statement_block(parser)) {
@@ -6645,9 +6653,20 @@ static int skip_statement_block(struct Parser *parser) {
                 return 0;
             }
             if (*parser->cursor == '[') {
-                if (!skip_index_postfix(parser)) {
+                /* Only one index is an assignable lvalue. If another postfix
+                 * follows, fall through to expression parsing, which rejects
+                 * the subsequent single '=' instead of accepting a nested
+                 * assignment target. */
+                parser->cursor++;
+                if (!skip_expression_operand(parser)) {
                     return 0;
                 }
+                skip_spaces(parser);
+                if (*parser->cursor != ']') {
+                    parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACKET;
+                    return 0;
+                }
+                parser->cursor++;
                 skip_spaces(parser);
                 if (*parser->cursor == '=' && parser->cursor[1] != '=') {
                     parser->cursor++;
@@ -6688,6 +6707,24 @@ static int skip_statement_block(struct Parser *parser) {
         }
     }
     return 0;
+}
+
+/* Parse statements in an unselected control-flow body without evaluating them.
+ * Pending loop control retains the established byte-budgeted suffix scan. */
+static int skip_statement_block(struct Parser *parser) {
+    int result;
+
+    if (parser->loop_control != LOOP_CONTROL_NONE) {
+        return skip_block(parser);
+    }
+    if (parser->statement_depth >= RUSTIC_MAX_STATEMENT_DEPTH) {
+        parser->status = RUSTIC_ERR_STEP_LIMIT_EXCEEDED;
+        return 0;
+    }
+    parser->statement_depth++;
+    result = skip_statement_block_impl(parser);
+    parser->statement_depth--;
+    return result;
 }
 
 static struct Value parse_logical_and_expression(struct Parser *parser) {
@@ -7294,6 +7331,7 @@ static RusticStatus eval_terminated_source(const char *source, long *out_value) 
     parser.oldest_zip_reclaimed_id = 0;
     parser.steps_remaining = RUSTIC_MAX_STEPS;
     parser.expression_depth = 0;
+    parser.statement_depth = 0;
     parser.loop_depth = 0;
     parser.loop_control = LOOP_CONTROL_NONE;
     parser.array_roots = NULL;

@@ -1877,6 +1877,45 @@ def test_c_hosted_rustic_interpreter_checks_nested_skipped_blocks(tmp_path):
     assert "expected integer" in result.stderr
 
 
+def test_c_hosted_rustic_interpreter_checks_skipped_loop_control_grammar(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    for source in (
+        "if 0 { break = 1; } else { 7 }",
+        "while 1 { if 0 { break(1); } else { 1 }; break; }; 9",
+        "if 0 { continue = 1; } else { 7 }",
+    ):
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        assert result.returncode == 2, source
+        assert result.stdout == ""
+        assert "expected semicolon" in result.stderr, result.stderr
+
+    for source, expected in (
+        ("if 0 { break; } else { 7 }", 7),
+        ("while 0 { continue; }; 9", 9),
+    ):
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_rejects_nested_skipped_assignment_lvalue(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    skipped = "let x=[1]; if 0 { x[0][0] = 2; } else { 3 }"
+    result = subprocess.run([str(binary), skipped], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "expected operator" in result.stderr
+
+    selected = "let x=[1]; if 1 { x[0][0] = 2; } else { 3 }"
+    selected_result = subprocess.run([str(binary), selected], text=True, capture_output=True)
+    assert selected_result.returncode == 2
+
+    valid = "let x=[1]; if 0 { x[0] = 2; } else { 3 }"
+    valid_result = subprocess.run([str(binary), valid], text=True, capture_output=True)
+    assert valid_result.returncode == 0, valid_result.stderr
+    assert valid_result.stdout == f"{valid} => 3\n"
+
+
 def test_c_hosted_rustic_interpreter_skips_nested_while_without_effects(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "let x = 4; if 0 { while 1 { x = x + 1; } } else { x }"
@@ -1923,6 +1962,15 @@ def test_c_hosted_rustic_interpreter_skipped_body_respects_step_budget(tmp_path)
     source = "if 0 { " + "1; " * 513 + "2 } else { 7 }"
     result = subprocess.run([str(binary), source], text=True, capture_output=True)
     assert result.returncode == 2
+    assert "step limit exceeded" in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_bounds_nested_skipped_while_bodies(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "1; " * 511 + "while 0 { " * 5000 + "1" + "}" * 5000
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert result.stdout == ""
     assert "step limit exceeded" in result.stderr
 
 

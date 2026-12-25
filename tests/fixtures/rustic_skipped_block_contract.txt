@@ -22,3 +22,10 @@ if 0 { let true2 = 1; true2 } else { 3 } => 3
 if 0 { fn true2(value) { value }; 2 } else { 3 } => 3
 if 0 { fn f(true2) { true2 }; 2 } else { 3 } => 3
 if 0 { true == 1; } else { 2 } => 2
+if 0 { break = 1; } else { 7 } => ERROR:expected semicolon
+while 1 { if 0 { break(1); } else { 1 }; break; }; 9 => ERROR:expected semicolon
+if 0 { continue = 1; } else { 7 } => ERROR:expected semicolon
+if 0 { break; } else { 7 } => 7
+while 0 { continue; }; 9 => 9
+let x=[1]; if 0 { x[0][0] = 2; } else { 3 } => ERROR:expected operator
+let x=[1]; if 0 { x[0] = 2; } else { 3 } => 3
