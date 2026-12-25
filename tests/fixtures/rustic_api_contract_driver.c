@@ -4,6 +4,25 @@
 #include <stdio.h>
 #include <string.h>
 
+static int append_text(char *buffer, size_t capacity, const char *text) {
+    size_t used = strlen(buffer);
+    size_t length = strlen(text);
+    if (used + length + 1 > capacity) {
+        return 0;
+    }
+    memcpy(buffer + used, text, length + 1);
+    return 1;
+}
+
+static int append_repeated(char *buffer, size_t capacity, const char *text, int count) {
+    while (count-- > 0) {
+        if (!append_text(buffer, capacity, text)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int main(void) {
     long out = 123;
     char source[128];
@@ -615,6 +634,39 @@ int main(void) {
     }
     if (rustic_eval_expression("2 + 3", &out) != RUSTIC_OK || out != 5) {
         return 133;
+    }
+    {
+        char cumulative[32768];
+        char exhausted[8192];
+        int i;
+        cumulative[0] = '\0';
+        for (i = 0; i < 20; ++i) {
+            if (!append_text(cumulative, sizeof(cumulative), "while 0 { ") ||
+                    !append_repeated(cumulative, sizeof(cumulative), "1; ", 400) ||
+                    !append_text(cumulative, sizeof(cumulative), "}; ")) {
+                return 134;
+            }
+        }
+        if (!append_text(cumulative, sizeof(cumulative), "9")) {
+            return 134;
+        }
+        out = 5;
+        if (rustic_eval_expression(cumulative, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 5) {
+            fputs("cumulative false while bodies must share the step budget\n", stderr);
+            return 134;
+        }
+        exhausted[0] = '\0';
+        if (!append_repeated(exhausted, sizeof(exhausted), "1; ", 511) ||
+                !append_text(exhausted, sizeof(exhausted), "while 0 { ") ||
+                !append_repeated(exhausted, sizeof(exhausted), "1; ", 1000) ||
+                !append_text(exhausted, sizeof(exhausted), "}")) {
+            return 135;
+        }
+        out = 5;
+        if (rustic_eval_expression(exhausted, &out) != RUSTIC_ERR_STEP_LIMIT_EXCEEDED || out != 5) {
+            fputs("false while bodies must reject traversal after budget exhaustion\n", stderr);
+            return 135;
+        }
     }
     puts("C API success, overflow, output preservation and NULL diagnostics: ok");
     return 0;
