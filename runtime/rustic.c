@@ -95,7 +95,7 @@ struct Parser {
     size_t array_count;
     size_t next_array_id;
     size_t while_condition_array_floor;
-    size_t oldest_zip_reclaimed_id;
+    size_t oldest_callback_reclaimed_id;
     size_t steps_remaining;
     size_t expression_depth;
     size_t statement_depth;
@@ -493,11 +493,11 @@ static void compact_unreferenced_arrays(struct Parser *parser, struct Value *val
     compact_unreferenced_arrays_since(parser, value, 0);
 }
 
-static void compact_zip_arrays(struct Parser *parser) {
+static void compact_callback_arrays(struct Parser *parser) {
     size_t oldest_reclaimed_id = compact_unreferenced_arrays_since(
         parser, NULL, parser->while_condition_array_floor);
-    if (oldest_reclaimed_id < parser->oldest_zip_reclaimed_id) {
-        parser->oldest_zip_reclaimed_id = oldest_reclaimed_id;
+    if (oldest_reclaimed_id < parser->oldest_callback_reclaimed_id) {
+        parser->oldest_callback_reclaimed_id = oldest_reclaimed_id;
     }
 }
 
@@ -959,27 +959,27 @@ static struct Value parse_while_statement(struct Parser *parser) {
     while (parser->status == RUSTIC_OK) {
         size_t condition_array_count = parser->array_count;
         size_t first_condition_array_id = parser->next_array_id;
-        size_t enclosing_oldest_reclaimed_id = parser->oldest_zip_reclaimed_id;
+        size_t enclosing_oldest_reclaimed_id = parser->oldest_callback_reclaimed_id;
         size_t oldest_reclaimed_id;
         const struct StatementResultRoot root = { &value, parser->statement_result_roots };
 
         parser->cursor = condition_start;
         if (value.kind == VALUE_ARRAY) {
-            /* zip_with must not move the prefix containing the saved result. */
+            /* Callback helpers must not move the prefix containing the saved result. */
             parser->while_condition_array_floor = first_condition_array_id;
             /* A nested loop or helper can compact arrays during this recheck.
              * The previous body result is still live until the condition is true. */
             parser->statement_result_roots = &root;
         }
-        parser->oldest_zip_reclaimed_id = first_condition_array_id;
+        parser->oldest_callback_reclaimed_id = first_condition_array_id;
         condition_value = parse_expression(parser);
         parser->while_condition_array_floor = enclosing_array_floor;
         parser->statement_result_roots = root.previous;
-        oldest_reclaimed_id = parser->oldest_zip_reclaimed_id;
-        parser->oldest_zip_reclaimed_id = oldest_reclaimed_id < enclosing_oldest_reclaimed_id
+        oldest_reclaimed_id = parser->oldest_callback_reclaimed_id;
+        parser->oldest_callback_reclaimed_id = oldest_reclaimed_id < enclosing_oldest_reclaimed_id
             ? oldest_reclaimed_id : enclosing_oldest_reclaimed_id;
         if (oldest_reclaimed_id < first_condition_array_id) {
-            /* zip_with moved the entry prefix. Keep surviving bindings/roots
+            /* A callback helper moved the entry prefix. Keep surviving bindings/roots
              * and remove dead condition temporaries, not by slot count. */
             compact_unreferenced_arrays_since(parser, NULL, first_condition_array_id);
         } else {
@@ -2073,7 +2073,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 /* The snapshots let callbacks reuse dead slots, but not those
                  * predating an active recheck of an array-valued loop. */
                 if (result_count > 0) {
-                    compact_zip_arrays(parser);
+                    compact_callback_arrays(parser);
                 }
                 for (element_index = 0; element_index < result_count; element_index++) {
                     struct Value combined_value = call_binary_function(parser, zipper, left_elements[element_index], right_elements[element_index]);
@@ -2083,7 +2083,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     result_elements[element_index] = combined;
                 }
 
-                compact_zip_arrays(parser);
+                compact_callback_arrays(parser);
                 if (parser->array_count >= RUSTIC_MAX_ARRAYS) {
                     parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
                     return integer_value(0);
@@ -2137,13 +2137,18 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
 
+                /* The snapshot lets the reducer reuse dead slots, but not slots
+                 * predating an active recheck of an array-valued loop. */
+                if (source_count > 0) {
+                    compact_callback_arrays(parser);
+                }
                 for (element_index = 0; element_index < source_count; element_index++) {
                     struct Value folded_value = call_binary_function(parser, reducer, accumulator, source_elements[element_index]);
                     if (parser->status != RUSTIC_OK || !value_as_integer(parser, folded_value, &accumulator)) {
                         return integer_value(0);
                     }
                 }
-                compact_unreferenced_arrays(parser, &arguments[0]);
+                compact_callback_arrays(parser);
                 return parse_index_postfix(parser, integer_value(accumulator));
             }
 
@@ -7337,7 +7342,7 @@ static RusticStatus eval_terminated_source(const char *source, long *out_value) 
     parser.array_count = 0;
     parser.next_array_id = 1;
     parser.while_condition_array_floor = 0;
-    parser.oldest_zip_reclaimed_id = 0;
+    parser.oldest_callback_reclaimed_id = 0;
     parser.steps_remaining = RUSTIC_MAX_STEPS;
     parser.expression_depth = 0;
     parser.statement_depth = 0;
