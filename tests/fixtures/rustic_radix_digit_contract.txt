@@ -11,6 +11,13 @@ match 0b12 {0 => 42, _ => 7} => error:expected integer
 match 1 {1 => 42, _ => 0b102} => error:expected integer
 0 && -0o7_8 => error:expected integer
 1 || missing(0b102) => error:expected integer
+0 && match 0 { 0b102 => 1, _ => 2 } => error:expected integer
+0 && match 0 { 0o78 => 1, _ => 2 } => error:expected integer
+0 && match 0 { -0o7_8 => 1, _ => 2 } => error:expected integer
+0 && match 0 { 0b1 | 0b102 => 1, _ => 2 } => error:expected integer
+0 && match 0 { 0b1..=0b102 => 1, _ => 2 } => error:expected integer
+0 && match 0 { 0b1 | 0o7 => 1, _ => 2 } => 0
+0 && match 0 { 0b1..=0o7 => 1, _ => 2 } => 0
 0o7_55 & 0b111 => 5
 fn mask(n){n & 0o700}; mask(0o755,) => 448
 match -0b10_1 {-0o5 => 42, _ => 0} => 42

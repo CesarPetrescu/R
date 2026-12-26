@@ -34,7 +34,7 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
-An invalid digit in a binary or octal literal reports `expected integer` rather than a missing separator: `let mode=0o78; mode & 0o700` rejects `0o78`, and `1 || 0b10_2` rejects the spelling without evaluating the right operand. Valid masks and genuine missing separators such as `0b1 2` are unchanged. See the [radix digit contract](tests/fixtures/rustic_radix_digit_contract.txt).
+An invalid digit in a binary or octal literal reports `expected integer` rather than a missing separator: `let mode=0o78; mode & 0o700` rejects `0o78`, and `1 || 0b10_2` rejects the spelling without evaluating the right operand. This also covers skipped `match` patterns, alternatives and ranges. Valid masks and genuine missing separators such as `0b1 2` are unchanged. See the [radix digit contract](tests/fixtures/rustic_radix_digit_contract.txt).
 
 `fold(array, initial, fn)` snapshots its input before invoking the two-parameter reducer. With 63 bound arrays, `fn step(acc,x){acc+x+len([x])}; fold([4,8],0,step)` returns `14` within the existing 64-slot limit. Fold shares `zip_with`'s recheck-safe slot bookkeeping: an earlier dead temporary can be reused in a first `while` condition, while an array-valued body result remains protected on a false recheck. Its strict-C99 [C API fixture](tests/fixtures/rustic_fold_input_lifetime_driver.c) covers capacity boundaries, nested conditions, diagnostics, unchanged output on errors, and recovery.
 

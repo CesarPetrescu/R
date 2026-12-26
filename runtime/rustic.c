@@ -6144,6 +6144,10 @@ static int skip_match_literal(struct Parser *parser) {
     while (integer_token_digit(cursor, base)) {
         cursor++;
     }
+    if (invalid_radix_digit(cursor, base)) {
+        parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+        return 0;
+    }
     parser->cursor = cursor;
     return 1;
 }

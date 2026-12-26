@@ -31,5 +31,8 @@ int main(void) {
     if (!rejects(overflow, RUSTIC_ERR_INTEGER_OVERFLOW)) return 4;
     snprintf(skipped, sizeof(skipped), "0 && %s", overflow);
     if (!rejects(skipped, RUSTIC_ERR_EXPECTED_INTEGER)) return 5;
+    if (!rejects("0 && match 0 { 0b102 => 1, _ => 2 }", RUSTIC_ERR_EXPECTED_INTEGER)) return 6;
+    if (!rejects("0 && match 0 { 0b1 | 0o78 => 1, _ => 2 }", RUSTIC_ERR_EXPECTED_INTEGER)) return 7;
+    if (!rejects("0 && match 0 { 0b1..=0b102 => 1, _ => 2 }", RUSTIC_ERR_EXPECTED_INTEGER)) return 8;
     return 0;
 }
