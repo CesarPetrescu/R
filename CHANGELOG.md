@@ -4,7 +4,27 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
-- Fixed premature array-slot exhaustion in `fold` by reclaiming dead slots after snapshotting the input, including temporaries consumed before a first `while` condition. A recheck still protects the previous array-valued result from fold's cleanup.
+- Fixed false array-slot exhaustion in `fold` by reclaiming dead slots after snapshotting the input and after reduction. Fold and `zip_with` share the same recheck-safe reclamation bookkeeping, so a first `while` condition can reuse an earlier temporary without dropping an array-valued body result.
+
+- Fixed false array-slot exhaustion from repeated same-scope `let` shadowing when the earlier local array is no longer needed.
+- Fixed false array-slot exhaustion in `zip_with` by reclaiming dead slots after snapshotting both inputs. During a `while` recheck, the helper preserves slots that predate the condition if the previous body returned an array; a first condition can still reuse an earlier operand's dead slot without restoring a stale slot count.
+- Fixed false array-slot exhaustion in `range(n)` when computing `n` creates a temporary array that is no longer live. Live bindings and enclosing expression values still count toward the limit.
+- Fix array element assignment at the 64-slot limit when the overwritten binding is the only remaining reference to its array. Aliases and arrays still needed by enclosing expressions remain live.
+- Fixed false array-slot exhaustion in `chunk_count` and `chunk_sum` calls by reclaiming unreferenced arrays created during argument evaluation. `chunk_sum` also preserves fallback cleanup for bound inputs when argument evaluation allocates no arrays, so an older dead temporary cannot block its result.
+- Fixed Rustic's grammar-only parser charging adjacent signed integer literals an extra nesting frame in short-circuited operands and unselected match arms.
+- Reclaim call-created temporary array inputs after taking a snapshot in `map`, `filter`, `map_indexed` and `filter_indexed`, so callbacks and their result can reuse slots. The transforms retain older inputs during compaction because they may still be the result of a `while` body.
+- Fixed Rustic `push` and `set` rejecting copies that can reuse a temporary input created during argument evaluation. Older inputs remain live through the rebuild, including an input whose binding is replaced during a loop recheck but which is still the last body result.
+- Fixed false array-slot exhaustion when sequential elements of a comma-separated literal use temporary arrays. Bindings and other live arrays still count toward the slot limit.
+- Reclaim unreferenced array arguments in `min(array)` and `max(array)` after selecting the result, allowing composed extrema to reuse temporary slots at the 64-array limit while preserving bindings, enclosing roots and older loop results.
+- Fixed spurious array-slot exhaustion in snapshot-based transforms such as `reverse`, `sort`, and `take` by reclaiming temporary inputs created during the call after taking their snapshots, while preserving older inputs, live bindings, enclosing roots and existing diagnostics.
+- Added lowercase `true` and `false` expression literals, represented by the integers `1` and `0`. The exact spellings are no longer valid Rustic declaration names; longer identifiers such as `false_flag` still work.
+- Fixed nested calls counting integer and function arguments against the array-reference limit. Earlier array arguments still survive compaction during later argument evaluation.
+- `let _ = expr;` now evaluates and discards the initializer without creating a binding or retaining an unreferenced temporary array. Rename any binding whose result was read through `_` (for example, to `_saved`).
+- Rustic now resolves names to the nearest active binding or function. A nested function can hide an outer binding in a call or callback expression, and assignments cannot accidentally write through the shadowing function to the outer binding.
+- Reuse a directly indexed array literal's tail slot after reading its integer element, so consecutive literal reads can share one free slot.
+- Added `rustic_eval_expression_n` so C hosts can evaluate a bounded source buffer without a terminator. It rejects NUL bytes inside the span and preserves the output on error; the existing string API is unchanged.
+- Rustic `match` arms now accept closed inclusive `a..=b` integer ranges, with reversed-bound and overlap diagnostics, host-long endpoint coverage and non-iterating step-budget checks.
+- Rustic `match` arms can now group integer literals with `|`, sharing one arm body while preserving lazy evaluation, duplicate-pattern diagnostics and bounded traversal.
 - Added `threshold_run_signal_density_ratio(array, min, max)` and `outlier_run_signal_density_ratio(array, min, max)` normalized threshold-run contrast helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
 - Added `threshold_run_signal_density_delta(array, min, max)` and `outlier_run_signal_density_delta(array, min, max)` normalized threshold-run balance helpers to the C-hosted Rustic interpreter, with direct, composed, diagnostic, and looped cleanup fixture coverage.
 - Added `count(array, value)` value-frequency helper support to the C-hosted Rustic interpreter, with loop-built, rebuilt, and function-returned collection showcase fixtures plus non-array, non-integer, and wrong-argument diagnostics.

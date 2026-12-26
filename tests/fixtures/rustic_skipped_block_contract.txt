@@ -1,0 +1,31 @@
+# Source => integer result or ERROR:diagnostic substring. Skipped values must not be evaluated.
+if 0 { 1 + * } else { 7 } => ERROR:expected integer
+if 1 { 7 } else { let x = ; x } => ERROR:expected integer
+while 0 { let x = ; }; 9 => ERROR:expected integer
+if 0 { if 1 { let x = 2; x } else { 3 + * } } else { 7 } => ERROR:expected integer
+while 0 { match 1 { 1 => 2, _ => 3 + * } }; 9 => ERROR:expected integer
+if 1 { 7 } else { let x 3; x } => ERROR:expected equals
+while 0 { let x = 3 }; 9 => ERROR:expected semicolon
+if 0 { let x = 3; x + 1 } else { 7 } => 7
+let x = 4; if 0 { while 1 { x = x + 1; } } else { x } => 4
+if 0 { fn double(a) { a * 2 }; 3 } else { 7 } => 7
+let x = 3; while 0 { x = x / 0; }; x => 3
+if 1 { 7 } else { [1, 2][9] + missing } => 7
+if 0 { match 1 { 1 => 2, _ => 3 + 4 } } else { 7 } => 7
+if 0 { let true = 1; 2 } else { 3 } => ERROR:expected identifier
+if 0 { let false = 1; 2 } else { 3 } => ERROR:expected identifier
+if 0 { fn true() { 1 }; 2 } else { 3 } => ERROR:expected identifier
+if 0 { fn f(true) { true }; 2 } else { 3 } => ERROR:expected identifier
+if 0 { true = 1; } else { 2 } => ERROR:expected operator
+if 0 { 1 = 2; } else { 3 } => ERROR:expected operator
+if 0 { let true2 = 1; true2 } else { 3 } => 3
+if 0 { fn true2(value) { value }; 2 } else { 3 } => 3
+if 0 { fn f(true2) { true2 }; 2 } else { 3 } => 3
+if 0 { true == 1; } else { 2 } => 2
+if 0 { break = 1; } else { 7 } => ERROR:expected semicolon
+while 1 { if 0 { break(1); } else { 1 }; break; }; 9 => ERROR:expected semicolon
+if 0 { continue = 1; } else { 7 } => ERROR:expected semicolon
+if 0 { break; } else { 7 } => 7
+while 0 { continue; }; 9 => 9
+let x=[1]; if 0 { x[0][0] = 2; } else { 3 } => ERROR:expected operator
+let x=[1]; if 0 { x[0] = 2; } else { 3 } => 3
