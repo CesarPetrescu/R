@@ -2170,6 +2170,11 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                     total += element;
                 }
+                /* The result is scalar. Reclaim only argument temporaries;
+                 * an older array can still be a while body's previous result. */
+                if (parser->next_array_id != first_argument_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                }
                 return parse_index_postfix(parser, integer_value(total));
             }
 

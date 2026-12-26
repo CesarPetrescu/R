@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Reclaim unreferenced arrays allocated during `sum(array)` argument evaluation after its checked scalar result, allowing sequential reductions to share one free slot without dropping live or older loop-result arrays.
 - Fixed false array-slot exhaustion from repeated same-scope `let` shadowing when the earlier local array is no longer needed.
 - Fixed false array-slot exhaustion in `zip_with` by reclaiming dead slots after snapshotting both inputs. During a `while` recheck, the helper preserves slots that predate the condition if the previous body returned an array; a first condition can still reuse an earlier operand's dead slot without restoring a stale slot count.
 - Fixed false array-slot exhaustion in `range(n)` when computing `n` creates a temporary array that is no longer live. Live bindings and enclosing expression values still count toward the limit.
