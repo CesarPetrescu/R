@@ -1927,6 +1927,11 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 for (element_index = 0; element_index < source_count; element_index++) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
+                /* The snapshot lets the predicate reuse dead input slots, but not
+                 * slots predating an active recheck of an array-valued loop. */
+                if (source_count > 0) {
+                    compact_callback_arrays(parser);
+                }
                 for (element_index = 0; element_index < source_count; element_index++) {
                     struct Value predicate_value = call_unary_function(parser, predicate, source_elements[element_index]);
                     if (parser->status != RUSTIC_OK || !value_as_integer(parser, predicate_value, &predicate_result)) {
@@ -1936,7 +1941,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                         matched_count++;
                     }
                 }
-                compact_unreferenced_arrays(parser, &arguments[0]);
+                compact_callback_arrays(parser);
                 return parse_index_postfix(parser, integer_value(matched_count));
             }
 

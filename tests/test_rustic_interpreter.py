@@ -13697,6 +13697,64 @@ def test_c_hosted_rustic_interpreter_releases_map_filter_temporaries(tmp_path):
         assert result.stdout == f"{source} => {expected}\n"
 
 
+def test_c_hosted_rustic_interpreter_partition_count_reclaims_snapshot_input_before_callback(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+
+    def run(live_arrays, program):
+        source = "".join(f"let a{i}=[{i}];" for i in range(live_arrays)) + program
+        result = subprocess.run(
+            [str(binary), source],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+        )
+        return source, result
+
+    source, result = run(
+        63,
+        "fn allocate(x) { len([x]); 1 }; partition_count([7], allocate)",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 1\n"
+
+    source, result = run(
+        63,
+        "fn add(x){x+1}; len([4])+{while partition_count(a0,add)+len([7]) "
+        "{[8][0];break;}}+a62[0]",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 71\n"
+
+    source, result = run(
+        63,
+        "fn add(x){x+len([x])}; len([4])+{while partition_count(a0,add)-1 {0}}+len([7])",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 2\n"
+
+    older_input = (
+        "let xs=[7]; let i=0; fn cb(x){x+len([x])}; "
+        "sum({while !i || partition_count(xs,{xs=0;cb}) == 0 {i=1;xs}})+a61[0]"
+    )
+    source, result = run(62, older_input)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 68\n"
+
+    source, result = run(63, older_input)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "too many bindings" in result.stderr
+
+    source, result = run(
+        64,
+        "fn allocate(x) { len([x]); 1 }; partition_count(a0, allocate)",
+    )
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "too many bindings" in result.stderr
+
+
 def test_c_hosted_rustic_interpreter_runs_array_indexed_showcase_fixture(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     fixture = ROOT / "tests" / "fixtures" / "rustic_array_indexed_showcase.txt"
