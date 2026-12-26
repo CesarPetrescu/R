@@ -32,6 +32,19 @@ def compile_rustic_driver(tmp_path: Path) -> Path:
     return binary
 
 
+def test_c_hosted_rustic_interpreter_reclaims_same_scope_let_shadow_arrays(tmp_path):
+    binary = tmp_path / "rustic-let-shadow-array-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_let_shadow_array_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_boolean_literal_contract(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     fixture = ROOT / "tests" / "fixtures" / "rustic_boolean_literal_contract.txt"
@@ -232,6 +245,19 @@ def test_c_hosted_rustic_interpreter_reclaims_temporary_array_comparisons(tmp_pa
     assert result.stdout == f"{source} => 65\n"
 
 
+def test_c_hosted_rustic_interpreter_array_snapshot_slot_reuse(tmp_path):
+    binary = tmp_path / "rustic-array-snapshot-slot"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_array_snapshot_slot_driver.c"),
+         "-o", str(binary)], cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+
+
 def test_c_hosted_rustic_interpreter_user_function_shadows_builtin(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "fn sum(x) { x + 1 }; sum(2)"
@@ -275,6 +301,52 @@ def test_c_hosted_rustic_interpreter_nearest_scope_contract(tmp_path):
         else:
             assert result.returncode == 0, (source, result)
             assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_captures_lexical_binding_for_named_call(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let x=3; fn f(){x}; {let x=7; f()}"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert result.stdout == f"{source} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_captures_lexical_binding_for_callback(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let x=3; fn f(v){x}; let g=f; {let x=7; map([1],g)[0]}"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert result.stdout == f"{source} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_lexical_capture_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_lexical_capture_contract.txt"
+    cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
+             if row and not row.startswith("#")]
+    assert len(cases) == 18
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_lexical_capture_c_api(tmp_path):
+    binary = tmp_path / "rustic-lexical-capture-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_lexical_capture_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
 
 
 def test_c_hosted_rustic_interpreter_builtin_name_shadow_contract(tmp_path):
@@ -807,6 +879,19 @@ def test_c_hosted_rustic_interpreter_array_trailing_comma_contract(tmp_path):
             assert result.stderr == f"{expected}: {source}\n"
 
 
+def test_c_hosted_rustic_interpreter_reuses_array_list_element_slots(tmp_path):
+    binary = tmp_path / "rustic-array-list-slot-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_array_list_slot_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_evaluates_unary_minus_in_binding(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "let x = -3; x + 5"
@@ -837,6 +922,20 @@ def test_c_hosted_rustic_interpreter_bounds_skipped_unary_expressions(tmp_path):
     result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
     assert result.returncode == 2, result
     assert result.stderr == f"step limit exceeded: {source}\n"
+
+
+def test_c_hosted_rustic_interpreter_signed_literal_skip_depth(tmp_path):
+    binary = tmp_path / "rustic-signed-literal-depth"
+    build = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"),
+         str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_signed_literal_depth_driver.c"),
+         "-o", str(binary)],
+        cwd=ROOT, text=True, capture_output=True, timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
 
 
 def test_c_hosted_rustic_interpreter_reports_unary_minus_overflow(tmp_path):
@@ -1247,6 +1346,19 @@ def test_c_hosted_rustic_interpreter_array_element_assignment_contract(tmp_path)
         else:
             assert result.returncode == 0, (source, result)
             assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_indexed_assignment_slots_c_api(tmp_path):
+    binary = tmp_path / "rustic-indexed-assignment-slots"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_indexed_assignment_slots_driver.c"),
+         "-o", str(binary)], cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_c_hosted_rustic_interpreter_rejects_assignment_to_undefined_name(tmp_path):
@@ -1739,6 +1851,147 @@ def test_c_hosted_rustic_interpreter_evaluates_while_loop_mutation(tmp_path):
     assert result.stdout == f"{source} => 6\n"
 
 
+def test_c_hosted_rustic_interpreter_rejects_malformed_unselected_if_body(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "if 0 { 1 + * } else { 7 }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "expected integer" in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_rejects_malformed_unselected_let(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    for source in ("if 1 { 7 } else { let x = ; x }", "while 0 { let x = ; }; 9"):
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        assert result.returncode == 2, source
+        assert result.stdout == ""
+        assert "expected integer" in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_checks_nested_skipped_blocks(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "if 0 { if 1 { let x = 2; x } else { 3 + * } } else { 7 }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert "expected integer" in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_checks_skipped_loop_control_grammar(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    for source in (
+        "if 0 { break = 1; } else { 7 }",
+        "while 1 { if 0 { break(1); } else { 1 }; break; }; 9",
+        "if 0 { continue = 1; } else { 7 }",
+    ):
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        assert result.returncode == 2, source
+        assert result.stdout == ""
+        assert "expected semicolon" in result.stderr, result.stderr
+
+    for source, expected in (
+        ("if 0 { break; } else { 7 }", 7),
+        ("while 0 { continue; }; 9", 9),
+    ):
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_rejects_nested_skipped_assignment_lvalue(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    skipped = "let x=[1]; if 0 { x[0][0] = 2; } else { 3 }"
+    result = subprocess.run([str(binary), skipped], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "expected operator" in result.stderr
+
+    selected = "let x=[1]; if 1 { x[0][0] = 2; } else { 3 }"
+    selected_result = subprocess.run([str(binary), selected], text=True, capture_output=True)
+    assert selected_result.returncode == 2
+
+    valid = "let x=[1]; if 0 { x[0] = 2; } else { 3 }"
+    valid_result = subprocess.run([str(binary), valid], text=True, capture_output=True)
+    assert valid_result.returncode == 0, valid_result.stderr
+    assert valid_result.stdout == f"{valid} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_skips_nested_while_without_effects(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let x = 4; if 0 { while 1 { x = x + 1; } } else { x }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 4\n"
+
+
+def test_c_hosted_rustic_interpreter_skips_function_declaration_in_unselected_body(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "if 0 { fn double(a) { a * 2 }; 3 } else { 7 }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 7\n"
+
+
+def test_c_hosted_rustic_interpreter_checks_skipped_match_arms(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "while 0 { match 1 { 1 => 2, _ => 3 + * } }; 9"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert "expected integer" in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_skipped_block_contract_fixture(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_skipped_block_contract.txt"
+    for line in fixture.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        source, expected = line.rsplit(" => ", 1)
+        result = subprocess.run([str(binary), source], text=True, capture_output=True)
+        if expected.startswith("ERROR:"):
+            assert result.returncode == 2, (source, result.stdout, result.stderr)
+            assert result.stdout == ""
+            assert expected[6:] in result.stderr, (source, result.stderr)
+        else:
+            assert result.returncode == 0, (source, result.stderr)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_skipped_body_respects_step_budget(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "if 0 { " + "1; " * 513 + "2 } else { 7 }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert "step limit exceeded" in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_charges_cumulative_false_while_bodies(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = ("while 0 { " + "1; " * 400 + "}; ") * 20 + "9"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 2, result
+    assert result.stdout == ""
+    assert result.stderr == f"step limit exceeded: {source}\n"
+
+
+def test_c_hosted_rustic_interpreter_rejects_false_while_body_after_budget_exhaustion(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "1; " * 511 + "while 0 { " + "1; " * 1000 + "}"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 2, result
+    assert result.stdout == ""
+    assert result.stderr == f"step limit exceeded: {source}\n"
+
+
+def test_c_hosted_rustic_interpreter_bounds_nested_skipped_while_bodies(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "1; " * 511 + "while 0 { " * 5000 + "1" + "}" * 5000
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "step limit exceeded" in result.stderr
+
+
 def test_c_hosted_rustic_interpreter_skips_false_while_body(tmp_path):
     binary = compile_rustic_driver(tmp_path)
 
@@ -1900,6 +2153,67 @@ def test_c_hosted_rustic_interpreter_loop_control_stops_remaining_loop_body_stat
 
         assert result.returncode == 0, result.stderr
         assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_break_abandons_assignment(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let x=3; while 1 { x={ break; }; x=9; }; x"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_continue_abandons_let_initializer(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "let n=0; while n<2 { n=n+1; let ignored={ continue; }; 1 / 0; }; n"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 2\n"
+
+
+def test_c_hosted_rustic_interpreter_loop_control_abandons_operators(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    expressions = (
+        "{ break; } + (1 / 0)",
+        "7 / { break; }",
+        "7 % { break; }",
+        "2 * { break; } << (1 / 0)",
+        "1 - { break; } | (1 / 0)",
+        "1 + { break; } ^ (1 / 0)",
+        "1 << { break; } & (1 / 0)",
+        "1 & { break; } == (1 / 0)",
+        "1 ^ { break; } != (1 / 0)",
+        "1 | { break; } > (1 / 0)",
+        "[] == { break; }",
+        "1 < { break; } || (1 / 0)",
+        "1 <= { break; } && (1 / 0)",
+        "1 >= { break; } == 0",
+        "1 > { break; } || (1 / 0)",
+        "1 && { break; } || (1 / 0)",
+        "0 || { break; } || (1 / 0)",
+    )
+    for expr in expressions:
+        source = f"let x=3; while 1 {{ x={expr}; 1 / 0; }}; x"
+        result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+        assert result.returncode == 0, (expr, result.stderr)
+        assert result.stdout == f"{source} => 3\n"
+
+
+def test_c_hosted_rustic_interpreter_loop_control_abandons_nested_expressions(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_loop_control_expression_contract.txt"
+    cases = [line.rsplit(" => ", 1) for line in fixture.read_text().splitlines()
+             if line and not line.startswith("#")]
+    assert len(cases) == 45
+    for source, expected in cases:
+        result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=5)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result.stderr)
+            assert result.stdout == f"{source} => {expected}\n"
 
 
 def test_c_hosted_rustic_interpreter_rejects_loop_control_from_called_function(tmp_path):
@@ -2318,6 +2632,20 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_set_helper_arguments(tmp_pa
         assert expected_error in result.stderr
 
 
+def test_c_hosted_rustic_interpreter_reuses_temporary_rebuild_input_slots(tmp_path):
+    binary = tmp_path / "rustic-array-rebuild-slots"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_array_rebuild_slots_driver.c"),
+         "-o", str(binary)],
+        text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_appends_arrays_with_push_helper(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     expectations = {
@@ -2528,6 +2856,23 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_min_max_helper_arguments(tm
         assert expected_error in result.stderr
 
 
+def test_c_hosted_rustic_interpreter_reuses_min_max_temporary_array_slots(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    binary = tmp_path / "rustic_min_max_slots"
+    subprocess.run(
+        [
+            "cc", "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "runtime/include"),
+            str(root / "runtime/rustic.c"),
+            str(root / "tests/fixtures/rustic_min_max_slots_driver.c"),
+            "-o", str(binary),
+        ],
+        check=True,
+    )
+    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_checks_array_membership_with_any_all_helpers(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     expectations = {
@@ -2683,6 +3028,66 @@ def test_c_hosted_rustic_interpreter_reuses_count_find_temporary_slots(tmp_path)
     assert result.returncode == 0, result.stderr
 
 
+def test_c_hosted_rustic_interpreter_reuses_chunk_count_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-chunk-count-temporary-slots"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_chunk_count_temporary_slot_driver.c"),
+            "-o", str(binary),
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
+def test_c_hosted_rustic_interpreter_reuses_chunk_sum_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-chunk-sum-temporary-slots"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_chunk_sum_temporary_slot_driver.c"),
+            "-o", str(binary),
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
+def test_c_hosted_rustic_interpreter_reuses_any_all_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-any-all-temporary-slots"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_any_all_temporary_slot_driver.c"),
+            "-o", str(binary),
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, result.stderr
+
+
 def test_c_hosted_rustic_interpreter_sorts_arrays(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     expectations = {
@@ -2810,6 +3215,19 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_range_helper_arguments(tmp_
         assert result.returncode == 2
         assert result.stdout == ""
         assert expected_error in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_range_reuses_consumed_length_temporaries(tmp_path):
+    binary = tmp_path / "rustic-range-length-slot-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_range_length_slot_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, result.stderr
 
 
 def test_c_hosted_rustic_interpreter_reverses_arrays_with_reverse_helper(tmp_path):
@@ -3071,6 +3489,45 @@ def test_c_hosted_rustic_interpreter_rotates_arrays_right_with_rotate_right_help
 
         assert result.returncode == 0, result.stderr
         assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_accepts_signed_rotation_counts(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    long_min = -(1 << (ctypes.sizeof(ctypes.c_long) * 8 - 1))
+    expectations = {
+        "rotate([1, 2, 3, 4], -1)[0]": 4,
+        "rotate_right([1, 2, 3, 4], -1)[0]": 2,
+        "len(rotate([], -1))": 0,
+        "len(rotate_right([], -1))": 0,
+        f"rotate([1, 2, 3], {long_min})[0]": 2,
+        f"rotate_right([1, 2, 3], {long_min})[0]": 3,
+    }
+
+    for source, expected in expectations.items():
+        result = subprocess.run(
+            [str(binary), source],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=2,
+        )
+
+        assert result.returncode == 0, (source, result.stderr)
+        assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_signed_rotation_api_contract(tmp_path):
+    binary = tmp_path / "rustic-signed-rotation-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_signed_rotation_driver.c"),
+         "-o", str(binary)],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
 
 
 def test_c_hosted_rustic_interpreter_builds_prefix_sums_with_prefix_sum_helper(tmp_path):
@@ -8624,6 +9081,8 @@ def test_c_hosted_rustic_interpreter_runs_array_reshape_showcase_fixture(tmp_pat
         ("chunk_count(rotate(range(5), 4), 2) * 100 + sum(take(rotate(range(5), 1), 3))", 306),
         ("let xs = chunk_sum(range(8), 3); len(xs) * 100 + xs[0] * 10 + xs[2]", 343),
         ("sum(window_sum(rotate_right(chunk_sum(range(9), 2), 2), 2))", 50),
+        ("let xs = rotate([1, 2, 3, 4], -1); len(xs) * 100 + xs[0] * 10 + xs[3]", 443),
+        ("sum(window_sum(rotate_right([1, 2, 3, 4, 5], -1), 2))", 27),
     ]
     for source, expected in cases:
         result = subprocess.run(
@@ -9106,7 +9565,6 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_reverse_take_arguments(tmp_
         "chunk_count([1])": "wrong argument count",
         "rotate(1, 1)": "expected array",
         "rotate([1], [1])": "expected integer",
-        "rotate([1], -1)": "expected integer",
         "rotate([1])": "wrong argument count",
         "chunk_sum(1, 1)": "expected array",
         "chunk_sum([1], [1])": "expected integer",
@@ -9115,7 +9573,6 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_reverse_take_arguments(tmp_
         "chunk_sum([1])": "wrong argument count",
         "rotate_right(1, 1)": "expected array",
         "rotate_right([1], [1])": "expected integer",
-        "rotate_right([1], -1)": "expected integer",
         "rotate_right([1])": "wrong argument count",
         "prefix_sum(1)": "expected array",
         "prefix_sum([1], 2)": "wrong argument count",
@@ -13075,6 +13532,28 @@ def test_c_hosted_rustic_interpreter_runs_array_ordering_showcase_fixture(tmp_pa
         assert result.stdout == f"{source} => {expected}\n"
 
 
+def test_c_hosted_rustic_interpreter_reclaims_map_input_before_callback(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    bindings = "".join(f"let a{i} = [{i}]; " for i in range(63))
+    source = bindings + "fn add(x) { x + len([x]) }; sum(map([4, 8], add)) + a62[0]"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 76\n"
+
+
+def test_c_hosted_rustic_interpreter_transform_array_slots_c_api(tmp_path):
+    binary = tmp_path / "rustic-transform-array-slots-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_transform_array_slots_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, (result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_transforms_arrays_with_map_helper(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     expectations = {
@@ -13380,6 +13859,19 @@ def test_c_hosted_rustic_interpreter_rejects_invalid_zip_with_arguments(tmp_path
         assert result.returncode == 2
         assert result.stdout == ""
         assert expected_error in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_zip_with_reclaims_temporary_inputs(tmp_path):
+    binary = tmp_path / "rustic-zip-with-input-lifetime"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_zip_with_input_lifetime_driver.c"),
+         "-o", str(binary)], cwd=ROOT, text=True, capture_output=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
 
 
 def test_c_hosted_rustic_interpreter_releases_zip_with_temporaries(tmp_path):
