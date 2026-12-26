@@ -2448,7 +2448,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                         matched++;
                     }
                 }
-                compact_unreferenced_arrays(parser, &arguments[0]);
+                if (parser->next_array_id != first_argument_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                }
                 return parse_index_postfix(parser, integer_value(matched));
             }
 

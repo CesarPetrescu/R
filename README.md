@@ -54,6 +54,8 @@ Comma-separated array literals reuse slots for temporary arrays once each elemen
 
 `any(array, value)` and `all(array, value)` return boolean integers and reclaim unreferenced arrays created while evaluating their own arguments. With 63 other live arrays, `any([7], 7) + all([8], 8) + a62[0]` returns `64` in either evaluation order. Bindings, enclosing arguments, in-progress literals, and older loop results remain live. The [strict-C99 direct C API fixture](tests/fixtures/rustic_any_all_temporary_slot_driver.c) also checks saved arrays, full storage, diagnostics, skipped expressions, and unchanged output on failure.
 
+`frequency_score(array, value)` returns an integer score and reclaims only unreferenced arrays created while evaluating its own arguments. With 63 other live arrays, composed score queries can reuse the last free slot without dropping older loop results. The [strict-C99 direct C API fixture](tests/fixtures/rustic_frequency_score_slot_driver.c) covers both evaluation orders, saved arrays, false loop rechecks, genuine exhaustion, diagnostics, unchanged output, and next-call recovery.
+
 `chunk_count(array, n)` returns a scalar chunk count and reclaims unreferenced arrays created while evaluating its own arguments. With 63 other live arrays, `chunk_count([7], 1) + chunk_count([8], 1) + a62[0]` returns `64` in either evaluation order. Bindings, enclosing arguments, in-progress literals, and older loop results remain live. The [strict-C99 direct C API fixture](tests/fixtures/rustic_chunk_count_temporary_slot_driver.c) also checks saved arrays, false loop rechecks, full storage, diagnostics, skipped expressions, unchanged output on failure, and fresh-call recovery.
 
 `chunk_sum(array, n)` returns chunk sums and reclaims unreferenced arrays created while evaluating its own arguments before allocating the result. With 63 other live arrays, `chunk_sum([7], 1)[0] + a62[0]` returns `69`; when the input is already bound, `len([7]) + chunk_sum(a62, 1)[0]` still returns `63` by retaining fallback cleanup for older dead temporaries. The [strict-C99 direct C API fixture](tests/fixtures/rustic_chunk_sum_temporary_slot_driver.c) covers call-created and bound inputs, saved arrays, false loop rechecks, full storage, diagnostics, skipped expressions, unchanged output on failure, and fresh-call recovery.
@@ -172,7 +174,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 629, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 328, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 630, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 329, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -184,7 +186,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 629 |
+| Completed backlog items | 630 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -193,7 +195,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 328 | 0 | None |
+| P1 | 329 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
