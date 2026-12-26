@@ -70,5 +70,13 @@ int main(void) {
             !check("", "2 + 3", 0, "", RUSTIC_OK, 5)) {
         return 4;
     }
+    if (!check("1 || ", "-0o7", LAST_LITERAL_DEPTH, "", RUSTIC_OK, 1) ||
+            !check("1 || ", "-0o7_8", LAST_LITERAL_DEPTH, "", RUSTIC_ERR_EXPECTED_INTEGER, 0) ||
+            !check("1 || ", "-0b102", LAST_LITERAL_DEPTH, "", RUSTIC_ERR_EXPECTED_INTEGER, 0) ||
+            !check("1 || ", "-0o7", LAST_LITERAL_DEPTH + 1, "", RUSTIC_ERR_STEP_LIMIT_EXCEEDED, 0) ||
+            !check("1 || ", "- 0o7_8", LAST_LITERAL_DEPTH - 1, "", RUSTIC_ERR_EXPECTED_INTEGER, 0) ||
+            !check("1 || ", "- 0o7_8", LAST_LITERAL_DEPTH, "", RUSTIC_ERR_STEP_LIMIT_EXCEEDED, 0)) {
+        return 5;
+    }
     return 0;
 }

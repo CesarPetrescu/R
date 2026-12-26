@@ -34,6 +34,8 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
+An invalid digit in a binary or octal literal reports `expected integer` rather than a missing separator: `let mode=0o78; mode & 0o700` rejects `0o78`, and `1 || 0b10_2` rejects the spelling without evaluating the right operand. This also covers skipped `match` patterns, alternatives and ranges. Valid masks and genuine missing separators such as `0b1 2` are unchanged. See the [radix digit contract](tests/fixtures/rustic_radix_digit_contract.txt).
+
 `fold(array, initial, fn)` snapshots its input before invoking the two-parameter reducer. With 63 bound arrays, `fn step(acc,x){acc+x+len([x])}; fold([4,8],0,step)` returns `14` within the existing 64-slot limit. Fold shares `zip_with`'s recheck-safe slot bookkeeping: an earlier dead temporary can be reused in a first `while` condition, while an array-valued body result remains protected on a false recheck. Its strict-C99 [C API fixture](tests/fixtures/rustic_fold_input_lifetime_driver.c) covers capacity boundaries, nested conditions, diagnostics, unchanged output on errors, and recovery.
 
 Repeated `let` declarations can reuse slots held only by an array they shadow in the same scope. In `let xs=[1]; let xs=[xs[0]+1]; xs[0]`, the initializer still reads the old value before the new binding replaces it. The [C API regression](tests/fixtures/rustic_let_shadow_array_driver.c) repeats this past the 64-slot limit and checks that aliases and outer bindings still keep their arrays live. The initializer itself still needs room for any arrays it creates.
@@ -170,7 +172,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 628, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 327, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 629, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 328, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -182,7 +184,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 628 |
+| Completed backlog items | 629 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -191,7 +193,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 327 | 0 | None |
+| P1 | 328 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
