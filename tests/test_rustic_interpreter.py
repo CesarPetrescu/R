@@ -50,7 +50,7 @@ def test_c_hosted_rustic_interpreter_boolean_literal_contract(tmp_path):
     fixture = ROOT / "tests" / "fixtures" / "rustic_boolean_literal_contract.txt"
     cases = [row.rsplit(" => ", 1) for row in fixture.read_text().splitlines()
              if row and not row.startswith("#")]
-    assert len(cases) == 22
+    assert len(cases) == 35
     failures = []
     for source, expected in cases:
         result = subprocess.run([str(binary), source], text=True, capture_output=True)
