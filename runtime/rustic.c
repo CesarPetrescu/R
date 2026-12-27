@@ -5476,7 +5476,12 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                 }
                 if (!building_histogram && !building_values) {
-                    compact_unreferenced_arrays(parser, &arguments[0]);
+                    /* The scalar result no longer needs the input array.  Reclaim
+                     * only arrays created while evaluating this call, so an older
+                     * loop-body result remains live. */
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
                     return parse_index_postfix(parser, integer_value((long)unique_total));
                 }
                 compact_unreferenced_arrays(parser, NULL);
