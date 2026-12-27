@@ -10,9 +10,22 @@ fn allowed(n) { n > 0 && true }; if allowed(3) { sum([true, !false, false]) } el
 let n = 0; false && { n = 10; 1 }; true || (1 / 0); n => 0
 0 && if true { 1 / 0 } else { missing } => 0
 match true { 1 => 9, 0 => 5 } => 9
+match false { true => 9, false => 5 } => 5
+match 0 { false => 5, _ => 0 } => 5
+match 1 { true | false => 9, _ => 0 } => 9
+match 0 { false | true => 9, _ => 0 } => 9
+match 0 { false..=true => 7, _ => 0 } => 7
+match 1 { true..=false => 7, _ => 0 } => error:empty range pattern
+match 1 { true => 9, 1 => 8 } => error:duplicate match pattern
+match 0 { false => 5, 0 => 8 } => error:duplicate match pattern
 let true2 = 3; fn false_flag(x) { x + true2 }; false_flag(4) => 7
 True => error:undefined identifier
-match 1 { true => 9 } => error:expected integer
+match 1 { true => 9 } => 9
+match 1 { true2 => 9 } => error:expected integer
+match 1 { true | => 9 } => error:expected integer
+0 && match 1 { true => 1 / 0 } => 0
+0 && match 1 { true2 => 1 / 0 } => error:expected integer
+1 || match 0 { false..=true => 1 / 0 } => 1
 true[0] => error:expected array
 0 && false[1 / 0] => 0
 0 && false[ => error:expected integer

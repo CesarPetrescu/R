@@ -4,6 +4,7 @@ All notable user-visible changes to R are tracked here. Releases should follow t
 
 ## Unreleased
 
+- Rustic `match` arms now accept lowercase `true` and `false` as integer-valued pattern atoms, including alternatives and closed ranges, with numeric duplicate detection and grammar-only skipped-pattern coverage.
 - Reclaim unreferenced arrays allocated during `sum(array)` argument evaluation after its checked scalar result, allowing sequential reductions to share one free slot without dropping live or older loop-result arrays.
 - Fixed false array-slot exhaustion in `fold` by reclaiming dead slots after snapshotting the input and after reduction. Fold and `zip_with` share the same recheck-safe reclamation bookkeeping, so a first `while` condition can reuse an earlier temporary without dropping an array-valued body result.
 - Fixed false array-slot exhaustion from repeated same-scope `let` shadowing when the earlier local array is no longer needed.

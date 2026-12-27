@@ -791,26 +791,37 @@ static int parse_match_arm_patterns(struct Parser *parser, long scrutinee,
             long range_end = 0;
             int is_range = 0;
             size_t index;
+            size_t boolean_length;
 
-            if (!starts_integer_token(parser->cursor)) {
-                parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
-                return 0;
-            }
-            if (!parse_integer_token(parser, &pattern)) {
-                return 0;
+            boolean_length = boolean_literal_length(parser, &pattern);
+            if (boolean_length != 0) {
+                parser->cursor += boolean_length;
+            } else {
+                if (!starts_integer_token(parser->cursor)) {
+                    parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+                    return 0;
+                }
+                if (!parse_integer_token(parser, &pattern)) {
+                    return 0;
+                }
             }
             skip_spaces(parser);
             if (parser->cursor[0] == '.' && parser->cursor[1] == '.' && parser->cursor[2] == '=') {
                 is_range = 1;
                 parser->cursor += 3;
                 skip_spaces(parser);
-                if (!isdigit((unsigned char)*parser->cursor) &&
-                    !(*parser->cursor == '-' && isdigit((unsigned char)parser->cursor[1]))) {
-                    parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
-                    return 0;
-                }
-                if (!parse_integer_token(parser, &range_end)) {
-                    return 0;
+                boolean_length = boolean_literal_length(parser, &range_end);
+                if (boolean_length != 0) {
+                    parser->cursor += boolean_length;
+                } else {
+                    if (!isdigit((unsigned char)*parser->cursor) &&
+                        !(*parser->cursor == '-' && isdigit((unsigned char)parser->cursor[1]))) {
+                        parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+                        return 0;
+                    }
+                    if (!parse_integer_token(parser, &range_end)) {
+                        return 0;
+                    }
                 }
                 if (pattern > range_end) {
                     parser->status = RUSTIC_ERR_EMPTY_RANGE_PATTERN;
@@ -6127,7 +6138,12 @@ static int skip_factor_expression_impl(struct Parser *parser);
 static int skip_match_literal(struct Parser *parser) {
     const char *cursor = parser->cursor;
     unsigned long base;
+    size_t boolean_length = boolean_literal_length(parser, NULL);
 
+    if (boolean_length != 0) {
+        parser->cursor += boolean_length;
+        return 1;
+    }
     if (!starts_integer_token(cursor)) {
         parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
         return 0;
