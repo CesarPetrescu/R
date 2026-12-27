@@ -3058,6 +3058,26 @@ def test_c_hosted_rustic_interpreter_reuses_frequency_score_temporary_slots(tmp_
     assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
 
 
+def test_c_hosted_rustic_interpreter_reuses_threshold_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-threshold-temporary-slots"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_threshold_slot_driver.c"),
+            "-o", str(binary),
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_reuses_count_find_temporary_slots(tmp_path):
     binary = tmp_path / "rustic-count-find-temporary-slots"
     build = subprocess.run(
