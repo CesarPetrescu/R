@@ -5259,6 +5259,11 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 for (element_index = 0; element_index < source_count; element_index++) {
                     source_elements[element_index] = source_array->elements[element_index];
                 }
+                /* The snapshot is enough for the callbacks. Release a call-created
+                 * input before they allocate, while preserving older loop results. */
+                if (parser->next_array_id != first_argument_array_id) {
+                    compact_callback_arrays(parser);
+                }
                 for (element_index = 0; element_index < source_count; element_index++) {
                     struct Value weighted_value = call_unary_function(parser, weighter, source_elements[element_index]);
                     if (parser->status != RUSTIC_OK || !value_as_integer(parser, weighted_value, &weighted)) {
@@ -5271,7 +5276,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                     score += weighted;
                 }
-                compact_unreferenced_arrays(parser, &arguments[0]);
+                /* The scalar result no longer needs the snapshotted input.
+                 * Use the callback compactor so older loop results stay live. */
+                compact_callback_arrays(parser);
                 return parse_index_postfix(parser, integer_value(score));
             }
 
