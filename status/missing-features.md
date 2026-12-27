@@ -10,6 +10,7 @@ Prioritized backlog for autonomous implementation.
 - [x] Add build/lint/test commands and record them in `status/current-state.md`.
 
 ## P1 — implementation depth
+- [x] Reuse dead argument-created array slots after `len` computes its scalar result, so consecutive lengths compose with 63 live arrays. Keep enclosing roots, remapped bindings and older loop results live; verify actual exhaustion, unchanged C output on failure and recovery in strict C99.
 - [x] Diagnose out-of-base digits inside lowercase binary and octal literals, including after valid digits or one underscore and in skipped match patterns, alternatives and ranges; preserve genuine delimiter errors, evaluated prefix overflow, lazy grammar and unchanged C API output/recovery with strict-C99 host tests.
 - [x] Reclaim unreferenced arrays allocated during `sum(array)` argument evaluation after computing the checked scalar result, so sequential reductions can share one free slot; preserve live bindings, enclosing arguments, under-construction literals and older loop results, reject genuine exhaustion and verify strict-C99 C API output preservation and recovery.
 - [x] Release arrays held only by superseded same-scope `let` declarations after the initializer and semicolon; preserve aliases, outer bindings, statement results, and genuine capacity errors with a strict-C99 C API fixture.
