@@ -34,6 +34,10 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
+Use `[value; count]` to initialize an integer array: `let xs=[0; 4]; xs[2]=3; sum(xs)` returns `3`. Rustic evaluates the seed and runtime count once, left to right, even when the count is zero. The count must be between `0` and `16`; negative or non-integer counts report `expected integer`, and counts above `16` report `too many bindings`. Repetition does not accept a trailing comma, while ordinary `[1, 2,]` lists still do. Skipped logical operands check the syntax without evaluating either operand. See the [executable contract](tests/fixtures/rustic_array_repeat_contract.txt) and [C API checks](tests/fixtures/rustic_array_repeat_driver.c).
+
+The repeat keeps its own array slot while evaluating both operands, then releases unreferenced arrays created by each operand after consuming its integer value. With two free slots, `[7;len([8])][len([9])-1]` returns `7`; with only one free slot it reports `too many bindings`. Bindings, enclosing roots and older loop results remain live.
+
 An invalid digit in a binary or octal literal reports `expected integer` rather than a missing separator: `let mode=0o78; mode & 0o700` rejects `0o78`, and `1 || 0b10_2` rejects the spelling without evaluating the right operand. This also covers skipped `match` patterns, alternatives and ranges. Valid masks and genuine missing separators such as `0b1 2` are unchanged. See the [radix digit contract](tests/fixtures/rustic_radix_digit_contract.txt).
 
 `fold(array, initial, fn)` snapshots its input before invoking the two-parameter reducer. With 63 bound arrays, `fn step(acc,x){acc+x+len([x])}; fold([4,8],0,step)` returns `14` within the existing 64-slot limit. Fold shares `zip_with`'s recheck-safe slot bookkeeping: an earlier dead temporary can be reused in a first `while` condition, while an array-valued body result remains protected on a false recheck. Its strict-C99 [C API fixture](tests/fixtures/rustic_fold_input_lifetime_driver.c) covers capacity boundaries, nested conditions, diagnostics, unchanged output on errors, and recovery.
@@ -176,7 +180,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 633, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 332, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 634, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 333, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -188,7 +192,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 633 |
+| Completed backlog items | 634 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -197,7 +201,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 332 | 0 | None |
+| P1 | 333 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
