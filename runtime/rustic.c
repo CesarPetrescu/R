@@ -1290,6 +1290,7 @@ static struct Value parse_array_literal(struct Parser *parser) {
     if (*parser->cursor != ']') {
         while (parser->status == RUSTIC_OK) {
             const size_t first_element_array_id = parser->next_array_id;
+            int is_repeat;
 
             if (array->element_count >= RUSTIC_MAX_ARRAY_ELEMENTS) {
                 parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
@@ -1301,6 +1302,10 @@ static struct Value parse_array_literal(struct Parser *parser) {
                 parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
                 return integer_value(0);
             }
+            if (!skip_spaces_after_loop_control(parser)) {
+                return integer_value(0);
+            }
+            is_repeat = array->element_count == 0 && *parser->cursor == ';';
             if (parser->loop_control != LOOP_CONTROL_NONE) {
                 /* Permit scope exit to reclaim the abandoned literal. */
                 array->under_construction = 0;
@@ -1318,6 +1323,48 @@ static struct Value parse_array_literal(struct Parser *parser) {
             if (array == NULL) {
                 parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
                 return integer_value(0);
+            }
+            if (is_repeat) {
+                const size_t first_count_array_id = parser->next_array_id;
+                struct Value count_value;
+                long count;
+
+                parser->cursor++;
+                count_value = parse_expression(parser);
+                array = array_by_id(parser, array_id, &array_index);
+                if (array == NULL) {
+                    parser->status = RUSTIC_ERR_ARRAY_INDEX_OUT_OF_BOUNDS;
+                    return integer_value(0);
+                }
+                if (parser->loop_control != LOOP_CONTROL_NONE) {
+                    array->under_construction = 0;
+                    return integer_value(0);
+                }
+                if (parser->status != RUSTIC_OK || !value_as_integer(parser, count_value, &count)) {
+                    return integer_value(0);
+                }
+                skip_spaces(parser);
+                if (*parser->cursor != ']') {
+                    parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACKET;
+                    return integer_value(0);
+                }
+                if (count < 0) {
+                    parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
+                    return integer_value(0);
+                }
+                if (count > RUSTIC_MAX_ARRAY_ELEMENTS) {
+                    parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
+                    return integer_value(0);
+                }
+                while (array->element_count < (size_t)count) {
+                    array->elements[array->element_count++] = element;
+                }
+                /* The count is no longer needed by the postfix parser. Keep
+                 * the repeat reserved and leave all older slots in place. */
+                if (parser->next_array_id != first_count_array_id) {
+                    compact_unreferenced_arrays_since(parser, NULL, first_count_array_id);
+                }
+                break;
             }
             array->elements[array->element_count] = element;
             array->element_count++;
@@ -5613,7 +5660,12 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                 }
                 if (!building_histogram && !building_values) {
-                    compact_unreferenced_arrays(parser, &arguments[0]);
+                    /* The scalar result no longer needs the input array.  Reclaim
+                     * only arrays created while evaluating this call, so an older
+                     * loop-body result remains live. */
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
                     return parse_index_postfix(parser, integer_value((long)unique_total));
                 }
                 compact_unreferenced_arrays(parser, NULL);
@@ -6432,20 +6484,29 @@ static int skip_factor_expression_impl(struct Parser *parser) {
         parser->cursor++;
         skip_spaces(parser);
         if (*parser->cursor != ']') {
-            while (parser->status == RUSTIC_OK) {
+            if (!skip_expression_operand(parser)) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (*parser->cursor == ';') {
+                parser->cursor++;
                 if (!skip_expression_operand(parser)) {
                     return 0;
                 }
-                skip_spaces(parser);
-                if (*parser->cursor != ',') {
-                    break;
-                }
-                parser->cursor++;
-                skip_spaces(parser);
-                if (*parser->cursor == ']') {
-                    break;
+            } else {
+                while (*parser->cursor == ',') {
+                    parser->cursor++;
+                    skip_spaces(parser);
+                    if (*parser->cursor == ']') {
+                        break;
+                    }
+                    if (!skip_expression_operand(parser)) {
+                        return 0;
+                    }
+                    skip_spaces(parser);
                 }
             }
+            skip_spaces(parser);
         }
         if (*parser->cursor != ']') {
             parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACKET;
