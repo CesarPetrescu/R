@@ -48,6 +48,9 @@ int main(void) {
     ok &= check(63, "sum(match len([7]) { 1 => [42], _ => missing() })+a62[0]", RUSTIC_OK, 104);
     ok &= check(63, "match len([7]) { 0 => missing(), _ => [42][0] }", RUSTIC_OK, 42);
     ok &= check(62, "sum(match len([7]) { 1 => [len([8])] })", RUSTIC_OK, 1);
+    /* Scalar helpers can also leave their own temporary arrays behind. */
+    ok &= check(63, "sum(if median([7]) { [42] } else { [0] })+a62[0]", RUSTIC_OK, 104);
+    ok &= check(63, "sum(match top_sum([7],1) { 7 => [42], _ => [0] })+a62[0]", RUSTIC_OK, 104);
 
     /* Keep a newer array assigned into an outer binding and moved to a lower slot. */
     ok &= check(62, "let saved=0; sum(if len([{saved=[8];7}]) { [42] } else { [0] })"
