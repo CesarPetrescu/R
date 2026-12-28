@@ -1,6 +1,6 @@
 # R Current State
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
 
 ## Repository
 
@@ -416,6 +416,8 @@ docker compose run --build --rm test
 ```
 
 The PR #648 weighted-callback refresh runs `PATH=/usr/bin:$PATH python3 -m pytest -q tests/test_rustic_interpreter.py -k 'weighted_score or weighted_callback_array_slots'` (4 passed, 430 deselected). Both strict-C99/UBSan direct drivers (`rustic_weighted_score_slot_driver.c` and `rustic_weighted_callback_slots_driver.c`) exited 0. The new temporary-slot fixture was RED on pinned main `f313742f` with `too many bindings`; the callback-aware before/after cleanup is GREEN, including the pre-existing callback fixture and older-loop-result controls. Report JSON/Markdown/blocker commands, lint and `git diff --check` passed with 633 completed backlog items and no active blockers. The full standalone host and fresh `docker compose run --build --rm test` matrix in the code block is the required pre-push gate; results are recorded on PR #648 without changing the verified tree.
+
+The PR #662 `unique_count` refresh was reconciled onto current main without changing the public C API or slot limit. The strict-C99/UBSan direct fixture was RED on pinned main `ff617729` with `too many bindings` and GREEN on the refreshed tree. The focused pytest node passed (1 passed), report JSON/Markdown/blocker checks and lint passed, and the standalone host fallback `PATH=/usr/bin:$PATH python3 -m pytest -q` completed with **625 passed in 689.78s**. Fresh Docker verification is required before push and its result is recorded on the PR.
 
 ## Operating rule
 
