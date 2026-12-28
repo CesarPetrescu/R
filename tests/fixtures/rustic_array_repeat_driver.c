@@ -78,6 +78,9 @@ int main(void) {
     strcpy(tail, "let saved=0; fn size(a,b){len(a)+b}; "
                  "[7;size([8],{saved=[11];0})][len([9])-1]+saved[0]+a60[0]");
     if (!check(source, RUSTIC_OK, 78)) return 27;
+    /* Composed repeat and comma-list cleanup share the age-aware compactor. */
+    strcpy(tail, "sum([len([len([7]);len([8])]),len([len([9])])])+a60[0]");
+    if (!check(source, RUSTIC_OK, 62)) return 30;
     strcpy(tail, "fn both(a,b){a[0]+b}; both([5],[7;len([8])][len([9])-1])+a60[0]");
     if (!check(source, RUSTIC_OK, 72)) return 28;
     /* The false recheck still needs the unbound result of the previous body. */
