@@ -5456,12 +5456,16 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                         }
                         scalar_result += element;
                     }
-                    compact_unreferenced_arrays(parser, &arguments[0]);
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
                     return parse_index_postfix(parser, integer_value(scalar_result));
                 }
                 if (!building_top_count) {
                     long selected = sorted_elements[(size_t)requested_count];
-                    compact_unreferenced_arrays(parser, &arguments[0]);
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
                     return parse_index_postfix(parser, integer_value(selected));
                 }
                 result_count = (size_t)requested_count;
