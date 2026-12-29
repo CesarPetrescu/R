@@ -70,6 +70,8 @@ After a checked `sum(array)` result, unreferenced arrays allocated during argume
 
 `median(array)`, `mode(array)` and `variance_sum(array)` apply the same age-limited cleanup after returning a scalar. With 63 live arrays, `median([7])+median([8])+a62[0]` returns `77` in either evaluation order. Bindings, enclosing arguments, in-progress literals and older loop results remain protected. See the [strict-C99 scalar-statistics fixture](tests/fixtures/rustic_scalar_statistics_slot_driver.c).
 
+`rank_of(array, value)` returns the sorted index of `value` (or `-1` when absent) and reclaims only unreferenced arrays created during its own argument evaluation. With 63 live arrays, `rank_of([9,1,5,3],5)+rank_of([8,2],8)+a62[0]` returns `65` in either evaluation order. The [strict-C99 rank-of fixture](tests/fixtures/rustic_rank_of_slot_driver.c) also covers saved-binding remapping, enclosing roots, in-progress literals, false loop rechecks, full storage, diagnostics, lazy grammar, unchanged output on failure, and fresh-call recovery.
+
 Use lowercase `true` and `false` in conditions, such as `if true && !false { 42 } else { 0 }`. They behave like the integers `1` and `0`, so they also work in function arguments, integer arrays and exact `match` patterns; for example, `match true { true => 9, false => 5 }` returns `9`. `&&` and `||` still short-circuit. Exact `true` and `false` are reserved as literals, not names, assignment targets or callees; longer identifiers such as `true2` and `false_flag` remain ordinary names. See the [35-row C-host examples](tests/fixtures/rustic_boolean_literal_contract.txt) and [language contract](docs/rustic-language-contract.md#accepted-forms).
 
 Nested calls with integer or function arguments no longer consume the temporary array-reference budget for those arguments. Arrays passed earlier in a call stay live if a later argument compacts storage. The eight-argument, expression-depth, and array limits still apply. See the [C API regression](tests/fixtures/rustic_argument_array_roots_driver.c).
@@ -182,7 +184,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 635, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 334, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 636, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 335, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -194,7 +196,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 635 |
+| Completed backlog items | 636 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -203,7 +205,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 334 | 0 | None |
+| P1 | 335 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item

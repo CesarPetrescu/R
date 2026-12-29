@@ -3146,6 +3146,26 @@ def test_c_hosted_rustic_interpreter_reuses_scalar_statistics_temporary_slots(tm
     assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
 
 
+def test_c_hosted_rustic_interpreter_reuses_rank_of_temporary_slots(tmp_path):
+    binary = tmp_path / "rustic-rank-of-slot"
+    build = subprocess.run(
+        [
+            "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "rustic.c"),
+            str(ROOT / "tests" / "fixtures" / "rustic_rank_of_slot_driver.c"),
+            "-o", str(binary),
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
 def test_c_hosted_rustic_interpreter_reuses_weighted_score_temporary_slots(tmp_path):
     binary = tmp_path / "rustic-weighted-score-temporary-slots"
     build = subprocess.run(
