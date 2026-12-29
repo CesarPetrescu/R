@@ -5622,7 +5622,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                         }
                         selected = (lower + upper) / 2;
                     }
-                    compact_unreferenced_arrays(parser, &arguments[0]);
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
                     return parse_index_postfix(parser, integer_value(selected));
                 }
                 if (selecting_variance_sum) {
@@ -5661,7 +5663,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                         }
                         variance_total += square;
                     }
-                    compact_unreferenced_arrays(parser, &arguments[0]);
+                    if (parser->next_array_id != first_argument_array_id) {
+                        compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
+                    }
                     return parse_index_postfix(parser, integer_value(variance_total));
                 }
                 selected = array->elements[0];
