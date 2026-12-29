@@ -67,8 +67,9 @@ typedef enum RusticStatus {
  * outlier_score(array, min, max) checks each distance subtraction and
  * left-to-right nonnegative score addition before host-long overflow.
  * Other array/statistics arithmetic remains unchecked for overflow.
- * true and false are integer-valued expression literals (1 and 0), not
- * declaration names or match patterns. They do not add a C API value type.
+ * true and false are integer-valued expression literals (1 and 0), accepted
+ * as exact match pattern atoms and in alternatives/ranges. They are not
+ * declaration names. They do not add a C API value type.
  * Identifiers longer than 63 characters report IDENTIFIER_TOO_LONG rather
  * than aliasing their first 63 characters, including skipped expressions.
  * Repeated names in one function parameter list report DUPLICATE_PARAMETER;
@@ -84,8 +85,8 @@ typedef enum RusticStatus {
  * EXPECTED_FUNCTION when the left operand is a live function.
  * A second wildcard arm in a visited match reports DUPLICATE_MATCH_DEFAULT.
  * Repeated numeric arms in a visited match report DUPLICATE_MATCH_PATTERN;
- * signed zero and zero denote the same pattern. Whole skipped matches remain
- * brace-scanned and do not validate pattern uniqueness.
+ * signed zero and zero denote the same pattern. Skipped matches validate
+ * pattern spelling but do not perform duplicate or range-semantic checks.
  * Evaluated and skipped expression-factor nesting is capped at 64 active
  * factors; exceeding it reports STEP_LIMIT_EXCEEDED (also used for the
  * independent 512-step execution budget).
