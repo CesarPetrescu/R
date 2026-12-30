@@ -47,7 +47,7 @@ The array-literal and call trailing-comma contracts now accept `[1, 2,]` and `ad
 1. After the expression-chain PR lands, test whether a short-circuited `match` with hundreds of arms bypasses the shared budget; add direct C-host/C API RED cases and keep any fix distinct from evaluated match-arm charging.
 2. Split the oversized `parse_factor` helper-dispatch chain without changing interpreter behavior; preserve existing helper outputs, diagnostic ordering and temporary-array cleanup in regression tests.
 3. Add a repository CI workflow through an authorized maintainer with the required permission; verify the strict C-host tests, documentation guards and container test service without claiming CI exists before it runs.
-4. After human review of overlapping parser PRs, test unbound temporary arrays used as left operands in other nested expression forms; add a direct host RED case before changing any additional root path. Do not duplicate the existing while-condition lifetime PR #595.
+4. Postfix indexing now reuses unreferenced tail slots for arrays produced by the current factor, including calls, blocks, branches, parentheses and named functions, with stable-ID and older-loop-result protections. Next choose an independent interpreter/API outcome; do not duplicate the existing while-condition lifetime PR #595.
 
 ## Recently completed roadmap outcomes
 - Binary and octal digit typos such as `0b10_2` and `0o78` report `expected integer` across evaluated expressions, match patterns and grammar-checked skipped operands, including skipped match patterns, alternatives and ranges; genuine separators, reached overflow and C API recovery are covered by the radix digit fixtures.

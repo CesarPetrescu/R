@@ -1129,10 +1129,14 @@ static struct Value parse_while_statement(struct Parser *parser) {
 }
 
 static struct Value parse_index_postfix_impl(struct Parser *parser, struct Value value,
-                                            int fresh_literal) {
+                                            int fresh_literal, int reclaim_array,
+                                            size_t first_array_id) {
     struct ArrayValue *array;
     struct Value index_value;
     long index;
+    size_t base_array_id = value.kind == VALUE_ARRAY ? value.array_id : 0;
+    int release_base = reclaim_array && value.kind == VALUE_ARRAY &&
+                       value.array_id >= first_array_id;
 
     while (evaluating(parser)) {
         skip_spaces(parser);
@@ -1185,18 +1189,22 @@ static struct Value parse_index_postfix_impl(struct Parser *parser, struct Value
             return integer_value(0);
         }
         value = integer_value(array->elements[index]);
-        /* The freshly parsed literal is no longer needed once its element is
-         * copied. Only release a tail slot, so no other handles move. */
+        /* Direct literals retain their tail-only path. Other factor results
+         * reuse a slot only after copying the element and only when no binding
+         * or parser root still needs the array. */
         if (fresh_literal && array == &parser->arrays[parser->array_count - 1]) {
             parser->array_count--;
+        } else if (release_base && array->id == base_array_id) {
+            release_operand_array_tail(parser, array, base_array_id);
         }
     }
 
     return value;
 }
 
-static struct Value parse_index_postfix(struct Parser *parser, struct Value value) {
-    return parse_index_postfix_impl(parser, value, 0);
+static struct Value parse_index_postfix_reclaim(struct Parser *parser,
+                                                size_t first_array_id, struct Value value) {
+    return parse_index_postfix_impl(parser, value, 0, 1, first_array_id);
 }
 
 static struct Value parse_array_literal(struct Parser *parser) {
@@ -1471,13 +1479,16 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     const char *call_return;
     size_t saved_loop_depth;
     enum LoopControl saved_loop_control;
+    /* Only arrays allocated by this factor are eligible for postfix-release;
+     * older values may still be live loop results. */
+    size_t factor_first_array_id = parser->next_array_id;
 
     skip_spaces(parser);
     if (starts_integer_token(parser->cursor)) {
         if (!parse_integer_token(parser, &integer)) {
             return integer_value(0);
         }
-        return parse_index_postfix(parser, integer_value(integer));
+        return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(integer));
     }
     if (*parser->cursor == '!' || *parser->cursor == '-') {
         char operator = *parser->cursor++;
@@ -1496,19 +1507,19 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     }
 
     if (*parser->cursor == '{') {
-        return parse_index_postfix(parser, parse_block_expression(parser, 0));
+        return parse_index_postfix_reclaim(parser, factor_first_array_id, parse_block_expression(parser, 0));
     }
 
     if (cursor_starts_keyword(parser, "if")) {
-        return parse_index_postfix(parser, parse_if_expression(parser));
+        return parse_index_postfix_reclaim(parser, factor_first_array_id, parse_if_expression(parser));
     }
 
     if (cursor_starts_keyword(parser, "match")) {
-        return parse_index_postfix(parser, parse_match_expression(parser));
+        return parse_index_postfix_reclaim(parser, factor_first_array_id, parse_match_expression(parser));
     }
 
     if (*parser->cursor == '[') {
-        return parse_index_postfix_impl(parser, parse_array_literal(parser), 1);
+        return parse_index_postfix_impl(parser, parse_array_literal(parser), 1, 0, 0);
     }
 
     if (*parser->cursor == '(') {
@@ -1530,13 +1541,13 @@ static struct Value parse_factor_impl(struct Parser *parser) {
             return integer_value(0);
         }
         parser->cursor++;
-        return parse_index_postfix(parser, value);
+        return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
     }
 
     literal_length = boolean_literal_length(parser, &integer);
     if (literal_length != 0) {
         parser->cursor += literal_length;
-        return parse_index_postfix(parser, integer_value(integer));
+        return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(integer));
     }
 
     if (is_identifier_start(*parser->cursor)) {
@@ -1648,7 +1659,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(length));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(length));
             }
 
             if (strcmp(name, "range") == 0) {
@@ -1693,7 +1704,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "reverse") == 0 || strcmp(name, "take") == 0 || strcmp(name, "drop") == 0 || strcmp(name, "sort") == 0 || strcmp(name, "dedup") == 0 || strcmp(name, "window_sum") == 0 || strcmp(name, "moving_average_sum") == 0 || strcmp(name, "chunk_count") == 0 || strcmp(name, "chunk_sum") == 0 || strcmp(name, "rotate") == 0 || strcmp(name, "rotate_right") == 0 || strcmp(name, "prefix_sum") == 0 || strcmp(name, "adjacent_diff") == 0) {
@@ -1796,7 +1807,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (parser->next_array_id != first_argument_array_id) {
                         compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                     }
-                    return parse_index_postfix(parser, integer_value(chunks));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(chunks));
                 }
 
                 if (sorting) {
@@ -1939,7 +1950,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, result_array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "repeat") == 0) {
@@ -1979,7 +1990,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "concat") == 0) {
@@ -2036,7 +2047,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, result_array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "partition_count") == 0) {
@@ -2086,7 +2097,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                 }
                 compact_callback_arrays(parser);
-                return parse_index_postfix(parser, integer_value(matched_count));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched_count));
             }
 
             if (strcmp(name, "map") == 0 || strcmp(name, "filter") == 0 || strcmp(name, "map_indexed") == 0 || strcmp(name, "filter_indexed") == 0) {
@@ -2168,7 +2179,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, result_array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "zip_with") == 0) {
@@ -2248,7 +2259,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, result_array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "fold") == 0) {
@@ -2298,7 +2309,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                 }
                 compact_callback_arrays(parser);
-                return parse_index_postfix(parser, integer_value(accumulator));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(accumulator));
             }
 
             if (strcmp(name, "sum") == 0) {
@@ -2329,7 +2340,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(total));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(total));
             }
 
             if (strcmp(name, "count") == 0) {
@@ -2358,7 +2369,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(matches));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matches));
             }
 
             if (strcmp(name, "find") == 0) {
@@ -2388,7 +2399,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(found_index));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(found_index));
             }
 
             if (strcmp(name, "contains_any") == 0 || strcmp(name, "equals") == 0 || strcmp(name, "starts_with") == 0 || strcmp(name, "intersection_count") == 0 || strcmp(name, "difference") == 0) {
@@ -2501,7 +2512,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     value = array_value(parser->array_count, result_array->id);
                     parser->array_count++;
                     parser->next_array_id++;
-                    return parse_index_postfix(parser, value);
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
                 } else {
                     size_t required_count = checking_equals ? left_count : right_count;
                     matched = 1;
@@ -2519,7 +2530,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     }
                 }
                 compact_unreferenced_arrays(parser, NULL);
-                return parse_index_postfix(parser, integer_value(matched));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched));
             }
 
             if (strcmp(name, "any") == 0 || strcmp(name, "all") == 0) {
@@ -2556,7 +2567,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(matched));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched));
             }
 
             if (strcmp(name, "frequency_score") == 0) {
@@ -2585,7 +2596,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(matched));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched));
             }
 
             if (strcmp(name, "histogram_pairs_score") == 0) {
@@ -2632,7 +2643,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     score += product;
                 }
                 compact_unreferenced_arrays(parser, NULL);
-                return parse_index_postfix(parser, integer_value(score));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(score));
             }
 
             if (strcmp(name, "threshold_count") == 0 || strcmp(name, "threshold_all") == 0 || strcmp(name, "outlier_count") == 0 || strcmp(name, "outlier_score") == 0) {
@@ -2700,7 +2711,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(matched));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched));
             }
 
             if (strcmp(name, "threshold_window_count") == 0) {
@@ -2752,7 +2763,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(matched));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched));
             }
 
             int measuring_signal_density_band_span_gap_delta_balance_whole = strcmp(name, "threshold_run_signal_density_band_span_gap_delta_balance_whole") == 0 || strcmp(name, "outlier_run_signal_density_band_span_gap_delta_balance_whole") == 0;
@@ -5080,7 +5091,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                         matched -= matching_mass + longest_run;
                     }
                     compact_unreferenced_arrays(parser, &arguments[0]);
-                    return parse_index_postfix(parser, integer_value(matched));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched));
                 }
                 for (element_index = 0; element_index < array->element_count; element_index++) {
                     int in_range = array->elements[element_index] >= lower_bound && array->elements[element_index] <= upper_bound;
@@ -5224,7 +5235,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     value = array_value(parser->array_count, result_array->id);
                     parser->array_count++;
                     parser->next_array_id++;
-                    return parse_index_postfix(parser, value);
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
                 }
                 if ((measuring_threshold_delta || measuring_outlier_delta) && current_streak > 0) {
                     if (current_streak > longest_run) {
@@ -5250,7 +5261,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     matched++;
                 }
                 compact_unreferenced_arrays(parser, &arguments[0]);
-                return parse_index_postfix(parser, integer_value(matched));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(matched));
             }
 
             if (strcmp(name, "histogram_distance_score") == 0 || strcmp(name, "histogram_within_distance") == 0) {
@@ -5339,9 +5350,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 }
                 compact_unreferenced_arrays(parser, NULL);
                 if (checking_limit) {
-                    return parse_index_postfix(parser, integer_value(score <= limit ? 1 : 0));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(score <= limit ? 1 : 0));
                 }
-                return parse_index_postfix(parser, integer_value(score));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(score));
             }
 
             if (strcmp(name, "weighted_score") == 0) {
@@ -5396,7 +5407,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 /* The scalar result no longer needs the snapshotted input.
                  * Use the callback compactor so older loop results stay live. */
                 compact_callback_arrays(parser);
-                return parse_index_postfix(parser, integer_value(score));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(score));
             }
 
             if (strcmp(name, "clamp") == 0) {
@@ -5449,7 +5460,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "nth_sorted") == 0 || strcmp(name, "top_count") == 0 || strcmp(name, "rank_of") == 0 || strcmp(name, "top_sum") == 0) {
@@ -5512,7 +5523,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (parser->next_array_id != first_argument_array_id) {
                         compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                     }
-                    return parse_index_postfix(parser, integer_value(scalar_result));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(scalar_result));
                 }
                 if (summing_top) {
                     result_count = (size_t)requested_count;
@@ -5531,14 +5542,14 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (parser->next_array_id != first_argument_array_id) {
                         compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                     }
-                    return parse_index_postfix(parser, integer_value(scalar_result));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(scalar_result));
                 }
                 if (!building_top_count) {
                     long selected = sorted_elements[(size_t)requested_count];
                     if (parser->next_array_id != first_argument_array_id) {
                         compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                     }
-                    return parse_index_postfix(parser, integer_value(selected));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(selected));
                 }
                 result_count = (size_t)requested_count;
                 if (result_count > array->element_count) {
@@ -5563,7 +5574,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "unique_count") == 0 || strcmp(name, "histogram_count") == 0 || strcmp(name, "histogram_values") == 0) {
@@ -5612,7 +5623,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (parser->next_array_id != first_argument_array_id) {
                         compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                     }
-                    return parse_index_postfix(parser, integer_value((long)unique_total));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value((long)unique_total));
                 }
                 compact_unreferenced_arrays(parser, NULL);
                 if (parser->array_count >= RUSTIC_MAX_ARRAYS) {
@@ -5630,7 +5641,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "median") == 0 || strcmp(name, "variance_sum") == 0 || strcmp(name, "mode") == 0) {
@@ -5701,7 +5712,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (parser->next_array_id != first_argument_array_id) {
                         compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                     }
-                    return parse_index_postfix(parser, integer_value(selected));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(selected));
                 }
                 if (selecting_variance_sum) {
                     long mean;
@@ -5742,7 +5753,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                     if (parser->next_array_id != first_argument_array_id) {
                         compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                     }
-                    return parse_index_postfix(parser, integer_value(variance_total));
+                    return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(variance_total));
                 }
                 selected = array->elements[0];
                 for (element_index = 1; element_index < array->element_count; element_index++) {
@@ -5756,7 +5767,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 if (parser->next_array_id != first_argument_array_id) {
                     compact_unreferenced_arrays_since(parser, NULL, first_argument_array_id);
                 }
-                return parse_index_postfix(parser, integer_value(selected));
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(selected));
             }
 
             if (strcmp(name, "set") == 0) {
@@ -5801,7 +5812,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, rebuilt_array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             if (strcmp(name, "push") == 0) {
@@ -5844,7 +5855,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
                 value = array_value(parser->array_count, rebuilt_array->id);
                 parser->array_count++;
                 parser->next_array_id++;
-                return parse_index_postfix(parser, value);
+                return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
             }
 
             parser->status = RUSTIC_ERR_UNDEFINED_IDENTIFIER;
@@ -5899,7 +5910,7 @@ resolve_named_call:
             parser->cursor = call_return;
             parser->loop_depth = saved_loop_depth;
             parser->loop_control = saved_loop_control;
-            return parse_index_postfix(parser, value);
+            return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
         }
         target = lookup_name(parser, name);
         if (target.binding != NULL) {
@@ -5910,7 +5921,7 @@ resolve_named_call:
             parser->status = RUSTIC_ERR_UNDEFINED_IDENTIFIER;
             return integer_value(0);
         }
-        return parse_index_postfix(parser, value);
+        return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
     }
 
     parser->status = RUSTIC_ERR_EXPECTED_INTEGER;
