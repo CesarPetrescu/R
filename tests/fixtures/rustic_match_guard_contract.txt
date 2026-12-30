@@ -1,0 +1,53 @@
+# Match-arm guards: evaluated only for a matching pattern with no earlier match.
+match 2 { 2 if 1 => 7, _ => 9 } => 7
+match 2 { 2 if 0 => 7, _ => 9 } => 9
+match 2 { 3 if 1 / 0 => 7, _ => 9 } => 9
+match 2 { 2 if 1 / 0 => 7, _ => 9 } => error:division by zero
+match 2 { 2 if [1] => 7, _ => 9 } => error:expected integer
+match 2 { 3 if [1] => 7, _ => 9 } => 9
+match 2 { 2 if missing => 7, _ => 9 } => error:undefined identifier
+match 2 { 3 if missing => 7, _ => 9 } => 9
+match 2 { 2 if 1 => 7, _ => 1 / 0 } => 7
+match 2 { 2 if 0 => 7, _ => 1 / 0 } => error:division by zero
+match 2 { 2 if 1 => 7, 2 => 8 } => error:duplicate match pattern
+match 2 { 3 if 1 => 7, _ if 1 => 8 } => 8
+match 2 { 1 => 5, _ if 0 => 7 } => error:no matching match arm
+match 3 { 2..=4 if 1 => 7, _ => 9 } => 7
+match 3 { 2..=4 if 0 => 7, _ => 9 } => 9
+match 3 { 2 | 3 if 1 => 7, _ => 9 } => 7
+match 3 { 2 | 4 if 0 => 7, _ => 9 } => 9
+0 && match 2 { 2 if 1 / 0 => 7, _ => 9 } => 0
+0 && match 2 { 2 if 1 + * => 7, _ => 9 } => error:expected integer
+if 0 { match 2 { 2 if 1 / 0 => 7, _ => 9 } } else { 8 } => 8
+if 0 { match 2 { 2 if 1 + * => 7, _ => 9 } } else { 8 } => error:expected integer
+let x = 0; match 1 { 1 if { x = 1; 0 } => 5, _ => x } => 1
+let x = 0; match 1 { 2 if { x = 1; 1 } => 5, _ => x } => 0
+match 2 { 2 if 1 => 7, _ if 1 / 0 => 9 } => 7
+match 2 { 2 if 0 => 7, _ if 1 / 0 => 9 } => error:division by zero
+match 2 { 2 if 0 => 7, 3 if 1 / 0 => 8, _ => 9 } => 9
+match 2 { 2 if => 7, _ => 9 } => error:expected integer
+match 2 { 2 if 1 == 1 => 7, _ => 9 } => 7
+match 2 { 2 if 1 != 2 => 7, _ => 9 } => 7
+match 2 { 2 if 1 < 2 => 7, _ => 9 } => 7
+match 2 { 2 if 2 > 1 => 7, _ => 9 } => 7
+match 2 { 2 if 1 && 1 => 7, _ => 9 } => 7
+match 2 { 2 if 0 || 1 => 7, _ => 9 } => 7
+match 2 { 2 if 1 => 7, _ => 9 } + 1 => 8
+match 0 { 0 | 0 if 1 / 0 => 1, _ => 2 } => error:duplicate match pattern
+match 0 { 0 | 0 if 1 + * => 1, _ => 2 } => error:expected integer
+match 0 { 0 | 0 if missing => 1, _ => 2 } => error:duplicate match pattern
+match 0 { _ => 1, _ if 1 / 0 => 2 } => error:duplicate match default
+match 1 { 1 if match 0 { 0 => 1, _ => 0 } => 7, _ => 9 } => 7
+match 1 { 1 if (match 0 { 0 => 1, _ => 0 }) == 1 => 7, _ => 9 } => 7
+match 1 { 1 if if 0 { 1 / 0 } else { 1 } => 7, _ => 9 } => 7
+0 && match 1 { 1 if if 0 { 1 / 0 } else { 1 } => 7, _ => 9 } => 0
+match 1 { 1 if [1] == [1] => 7, _ => 9 } => 7
+fn f(x) { x }; match 1 { 1 if f == f => 7, _ => 9 } => 7
+match 1 { 1 if f == f => 7, _ => 9 } => error:undefined identifier
+match 1 { 1 if 1 => 7, _ => 9 } == 1 => 0
+while 1 { match 1 { 1 if { break; } => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if if { break; } { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if (if { break; } { 9 } else { 8 }) => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if if match { break; } { _ => 0 } { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if if { break; } + 1 { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7
+let i = 0; while i < 2 { i = i + 1; match 1 { 1 if if { continue; } { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7

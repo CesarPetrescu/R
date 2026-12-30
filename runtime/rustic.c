@@ -101,6 +101,9 @@ struct Parser {
     size_t statement_depth;
     size_t loop_depth;
     enum LoopControl loop_control;
+    const char *loop_control_start;
+    size_t loop_control_steps;
+    int match_arm_guard;
     struct Value *array_roots;
     size_t array_root_count;
     const struct StatementResultRoot *statement_result_roots;
@@ -772,8 +775,34 @@ struct MatchPatterns {
     int seen_default;
 };
 
+/* After a guard transfers control, scan the rest of its expression with the
+ * same grammar as evaluation. Replace any speculative suffix charges with
+ * one charge per byte, matching the enclosing loop's transfer contract. */
+static int skip_guard_expression_after_loop_control(struct Parser *parser,
+                                                     const char *guard_start) {
+    const char *guard_end;
+    const char *byte;
+    size_t saved_steps = parser->steps_remaining;
+
+    parser->cursor = guard_start;
+    parser->steps_remaining = (size_t)-1;
+    if (!skip_expression_operand(parser)) {
+        parser->steps_remaining = saved_steps;
+        return 0;
+    }
+    guard_end = parser->cursor;
+    parser->steps_remaining = parser->loop_control_steps;
+    for (byte = parser->loop_control_start; byte < guard_end; byte++) {
+        if (!consume_step(parser)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int parse_match_arm_patterns(struct Parser *parser, long scrutinee,
-                                    struct MatchPatterns *seen, int *out_matches) {
+                                    struct MatchPatterns *seen, int evaluate_guard,
+                                    int *out_matches) {
     RusticStatus duplicate = RUSTIC_OK;
 
     skip_spaces(parser);
@@ -860,6 +889,43 @@ static int parse_match_arm_patterns(struct Parser *parser, long scrutinee,
     }
 
     skip_spaces(parser);
+    if (cursor_starts_keyword(parser, "if")) {
+        parser->cursor += 2;
+        if (*out_matches && evaluate_guard && duplicate == RUSTIC_OK) {
+            int saved_match_arm_guard = parser->match_arm_guard;
+            const char *guard_start = parser->cursor;
+            struct Value guard_value;
+            long guard_integer;
+            parser->match_arm_guard = 1;
+            guard_value = parse_expression(parser);
+            parser->match_arm_guard = saved_match_arm_guard;
+            if (parser->status != RUSTIC_OK) {
+                return 0;
+            }
+            if (parser->loop_control == LOOP_CONTROL_NONE) {
+                if (!value_as_integer(parser, guard_value, &guard_integer)) {
+                    return 0;
+                }
+                *out_matches = guard_integer != 0;
+            } else {
+                /* Re-scan the unfinished guard grammar without evaluating it,
+                 * then let the match scanner propagate the pending control. */
+                if (!skip_guard_expression_after_loop_control(parser, guard_start)) {
+                    return 0;
+                }
+                *out_matches = 0;
+            }
+        } else if (!skip_expression_operand(parser)) {
+            return 0;
+        }
+        if (parser->loop_control != LOOP_CONTROL_NONE) {
+            if (!skip_spaces_after_loop_control(parser)) {
+                return 0;
+            }
+        } else {
+            skip_spaces(parser);
+        }
+    }
     if (parser->cursor[0] != '=' || parser->cursor[1] != '>') {
         parser->status = RUSTIC_ERR_EXPECTED_EQUALS;
         return 0;
@@ -911,8 +977,11 @@ static struct Value parse_match_expression(struct Parser *parser) {
             return integer_value(0);
         }
 
-        if (!parse_match_arm_patterns(parser, scrutinee, &seen, &arm_matches)) {
+        if (!parse_match_arm_patterns(parser, scrutinee, &seen, !matched, &arm_matches)) {
             return integer_value(0);
+        }
+        if (parser->loop_control != LOOP_CONTROL_NONE) {
+            goto match_loop_transfer;
         }
 
         if (!matched && arm_matches) {
@@ -925,6 +994,7 @@ static struct Value parse_match_expression(struct Parser *parser) {
             return integer_value(0);
         }
 
+    match_loop_transfer:
         if (!skip_spaces_after_loop_control(parser)) {
             return integer_value(0);
         }
@@ -6177,7 +6247,9 @@ static struct Value parse_comparison_expression(struct Parser *parser) {
                 return integer_value(0);
             }
             value = integer_value((left > right) ? 1 : 0);
-        } else if (*parser->cursor == '=' || *parser->cursor == '!') {
+        } else if ((*parser->cursor == '=' &&
+                    (!parser->match_arm_guard || parser->cursor[1] != '>')) ||
+                   *parser->cursor == '!') {
             parser->status = RUSTIC_ERR_EXPECTED_OPERATOR;
             return integer_value(0);
         } else {
@@ -6293,6 +6365,13 @@ static int skip_match_arms(struct Parser *parser) {
             }
         }
         skip_spaces(parser);
+        if (cursor_starts_keyword(parser, "if")) {
+            parser->cursor += 2;
+            if (!skip_expression_operand(parser)) {
+                return 0;
+            }
+            skip_spaces(parser);
+        }
         if (parser->cursor[0] != '=' || parser->cursor[1] != '>') {
             parser->status = RUSTIC_ERR_EXPECTED_EQUALS;
             return 0;
@@ -7254,6 +7333,10 @@ static void parse_loop_control_statement(struct Parser *parser, enum LoopControl
         return;
     }
     parser->cursor++;
+    if (parser->loop_control == LOOP_CONTROL_NONE) {
+        parser->loop_control_start = parser->cursor;
+        parser->loop_control_steps = parser->steps_remaining;
+    }
     parser->loop_control = control;
 }
 
@@ -7477,6 +7560,9 @@ static RusticStatus eval_terminated_source(const char *source, long *out_value) 
     parser.statement_depth = 0;
     parser.loop_depth = 0;
     parser.loop_control = LOOP_CONTROL_NONE;
+    parser.loop_control_start = NULL;
+    parser.loop_control_steps = 0;
+    parser.match_arm_guard = 0;
     parser.array_roots = NULL;
     parser.array_root_count = 0;
     parser.statement_result_roots = NULL;
