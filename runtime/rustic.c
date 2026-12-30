@@ -871,15 +871,30 @@ static int parse_match_arm_patterns(struct Parser *parser, long scrutinee,
             parser->match_arm_guard = 1;
             guard_value = parse_expression(parser);
             parser->match_arm_guard = saved_match_arm_guard;
-            if (!evaluating(parser) ||
-                    !value_as_integer(parser, guard_value, &guard_integer)) {
+            if (parser->status != RUSTIC_OK) {
                 return 0;
             }
-            *out_matches = guard_integer != 0;
+            if (parser->loop_control == LOOP_CONTROL_NONE) {
+                if (!value_as_integer(parser, guard_value, &guard_integer)) {
+                    return 0;
+                }
+                *out_matches = guard_integer != 0;
+            } else {
+                /* A guard may transfer out of an enclosing loop. Keep the
+                 * pending control, consume the arm delimiter, and let the
+                 * match scanner propagate it instead of evaluating the arm. */
+                *out_matches = 0;
+            }
         } else if (!skip_expression_operand(parser)) {
             return 0;
         }
-        skip_spaces(parser);
+        if (parser->loop_control != LOOP_CONTROL_NONE) {
+            if (!skip_spaces_after_loop_control(parser)) {
+                return 0;
+            }
+        } else {
+            skip_spaces(parser);
+        }
     }
     if (parser->cursor[0] != '=' || parser->cursor[1] != '>') {
         parser->status = RUSTIC_ERR_EXPECTED_EQUALS;
@@ -935,6 +950,9 @@ static struct Value parse_match_expression(struct Parser *parser) {
         if (!parse_match_arm_patterns(parser, scrutinee, &seen, !matched, &arm_matches)) {
             return integer_value(0);
         }
+        if (parser->loop_control != LOOP_CONTROL_NONE) {
+            goto match_loop_transfer;
+        }
 
         if (!matched && arm_matches) {
             value = parse_expression(parser);
@@ -946,6 +964,7 @@ static struct Value parse_match_expression(struct Parser *parser) {
             return integer_value(0);
         }
 
+    match_loop_transfer:
         if (!skip_spaces_after_loop_control(parser)) {
             return integer_value(0);
         }
