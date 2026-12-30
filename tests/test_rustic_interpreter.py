@@ -2171,6 +2171,19 @@ def test_c_hosted_rustic_interpreter_bounds_whitespace_after_nested_break(tmp_pa
     assert result.stderr == f"step limit exceeded: {source}\n"
 
 
+def test_c_hosted_rustic_interpreter_bounds_nested_guard_suffix_after_break(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = (
+        "while 1 { match 1 { 1 if if { break; } { 9 } else { "
+        + " " * 1024
+        + "0 } => 7, _ => 9 }; 3 }; 7"
+    )
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 2, result
+    assert result.stdout == ""
+    assert result.stderr == f"step limit exceeded: {source}\n"
+
+
 def test_c_hosted_rustic_interpreter_balances_skipped_match_arm_braces_after_loop_exit(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     cases = {

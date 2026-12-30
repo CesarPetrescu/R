@@ -46,3 +46,8 @@ fn f(x) { x }; match 1 { 1 if f == f => 7, _ => 9 } => 7
 match 1 { 1 if f == f => 7, _ => 9 } => error:undefined identifier
 match 1 { 1 if 1 => 7, _ => 9 } == 1 => 0
 while 1 { match 1 { 1 if { break; } => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if if { break; } { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if (if { break; } { 9 } else { 8 }) => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if if match { break; } { _ => 0 } { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7
+while 1 { match 1 { 1 if if { break; } + 1 { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7
+let i = 0; while i < 2 { i = i + 1; match 1 { 1 if if { continue; } { 9 } else { 8 } => 7, _ => 9 }; 3 }; 7 => 7
