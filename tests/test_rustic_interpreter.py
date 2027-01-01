@@ -71,6 +71,20 @@ def test_c_hosted_rustic_interpreter_calls_parenthesized_function_value(tmp_path
     assert result.stdout == f"{source} => 3\n"
 
 
+def test_c_hosted_rustic_interpreter_reclaims_array_returned_by_postfix_call(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    bindings = "".join(f"let a{i} = [{i}]; " for i in range(63))
+    named_source = bindings + "fn f(){[7]}; f()[0] + len([9])"
+    named = subprocess.run([str(binary), named_source], text=True, capture_output=True)
+    assert named.returncode == 0, (named.stdout, named.stderr)
+    assert named.stdout == f"{named_source} => 8\n"
+
+    source = bindings + "fn f(){[7]}; (f)()[0] + len([9])"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert result.stdout == f"{source} => 8\n"
+
+
 def test_c_hosted_rustic_interpreter_skips_unevaluated_function_value_call_arity(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     source = "fn f(){1}; 0 && (f)(1,2,3,4,5,6,7,8,9)"

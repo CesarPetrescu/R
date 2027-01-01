@@ -1272,6 +1272,11 @@ static struct Value parse_index_postfix_impl(struct Parser *parser, struct Value
                 return integer_value(0);
             }
             value = invoke_user_function(parser, function, arguments, argument_count);
+            /* A postfix call can replace the callee with a new array result.
+             * Recompute the base identity before a following index releases it. */
+            base_array_id = value.kind == VALUE_ARRAY ? value.array_id : 0;
+            release_base = reclaim_array && value.kind == VALUE_ARRAY &&
+                           value.array_id >= first_array_id;
             continue;
         }
         if (*parser->cursor != '[') {
