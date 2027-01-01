@@ -35,6 +35,8 @@ The image is a development/test environment, not a packaged interpreter CLI. Cha
 
 ## What works today
 
+Expression-produced function values can be called through postfix syntax: `fn inc(x){x+1}; (inc)(2)` returns `3`, and `fn inc(x){x+1}; fn choose(){inc}; choose()(2)` returns `3`. Calls use the named function's argument/arity rules, preserve array arguments across nested allocation, and remain grammar-only when short-circuited. The [host contract](tests/fixtures/rustic_function_expression_call_contract.txt) and [strict-C99 C API fixture](tests/fixtures/rustic_function_expression_call_driver.c) cover success, diagnostics, skipped calls and output recovery.
+
 Use `[value; count]` to initialize an integer array: `let xs=[0; 4]; xs[2]=3; sum(xs)` returns `3`. Rustic evaluates the seed and runtime count once, left to right, even when the count is zero. The count must be between `0` and `16`; negative or non-integer counts report `expected integer`, and counts above `16` report `too many bindings`. Repetition does not accept a trailing comma, while ordinary `[1, 2,]` lists still do. Skipped logical operands check the syntax without evaluating either operand. See the [executable contract](tests/fixtures/rustic_array_repeat_contract.txt) and [C API checks](tests/fixtures/rustic_array_repeat_driver.c).
 
 The repeat keeps its own array slot while evaluating both operands, then releases unreferenced arrays created by each operand after consuming its integer value. With two free slots, `[7;len([8])][len([9])-1]` returns `7`; with only one free slot it reports `too many bindings`. Bindings, enclosing roots and older loop results remain live.
@@ -189,7 +191,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 637, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 336, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 638, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 337, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -201,7 +203,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 637 |
+| Completed backlog items | 638 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -210,7 +212,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 336 | 0 | None |
+| P1 | 337 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item

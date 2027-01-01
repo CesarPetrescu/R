@@ -13,8 +13,7 @@ int main(void) {
         {"fn f(true) { 1 }; 0", RUSTIC_ERR_EXPECTED_IDENTIFIER},
         {"fn f(false) { 1 }; 0", RUSTIC_ERR_EXPECTED_IDENTIFIER},
         {"true = 0", RUSTIC_ERR_EXPECTED_OPERATOR},
-        {"false()", RUSTIC_ERR_EXPECTED_SEMICOLON},
-        {"0 && false()", RUSTIC_ERR_EXPECTED_SEMICOLON},
+        {"false()", RUSTIC_ERR_EXPECTED_FUNCTION},
         {"false[0] = 7", RUSTIC_ERR_EXPECTED_ARRAY},
         {"true && 1 / 0", RUSTIC_ERR_DIVISION_BY_ZERO},
         {"true || false[", RUSTIC_ERR_EXPECTED_INTEGER},
@@ -45,6 +44,7 @@ int main(void) {
             {"match 1 { true | false => 9 }", 9},
             {"match 0 { false..=true => 7 }", 7},
             {"0 && match 1 { true => 1 / 0 }", 0},
+            {"0 && false()", 0},
             {"1 || match 0 { false..=true => 1 / 0 }", 1},
         };
         for (i = 0; i < sizeof(successes) / sizeof(successes[0]); i++) {

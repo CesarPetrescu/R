@@ -1128,6 +1128,57 @@ static struct Value parse_while_statement(struct Parser *parser) {
     return value;
 }
 
+static struct Value invoke_user_function(struct Parser *parser, struct Function *function,
+                                         struct Value *arguments, size_t argument_count) {
+    const char *call_return;
+    size_t saved_loop_depth;
+    enum LoopControl saved_loop_control;
+    size_t index;
+    struct Value value = integer_value(0);
+
+    if (argument_count != function->parameter_count) {
+        parser->status = RUSTIC_ERR_WRONG_ARGUMENT_COUNT;
+        return integer_value(0);
+    }
+    call_return = parser->cursor;
+    parser->cursor = function->body_start;
+    saved_loop_depth = parser->loop_depth;
+    saved_loop_control = parser->loop_control;
+    parser->loop_depth = 0;
+    parser->loop_control = LOOP_CONTROL_NONE;
+    if (!push_scope(parser, function->scope)) {
+        parser->cursor = call_return;
+        parser->loop_depth = saved_loop_depth;
+        parser->loop_control = saved_loop_control;
+        return integer_value(0);
+    }
+    for (index = 0; index < argument_count; index++) {
+        add_binding(parser, function->parameters[index], arguments[index]);
+        if (parser->status != RUSTIC_OK) {
+            break;
+        }
+    }
+    if (parser->status == RUSTIC_OK) {
+        value = parse_statement_sequence(parser, '}');
+        if (parser->status == RUSTIC_OK) {
+            skip_spaces(parser);
+            if (parser->cursor != function->body_end) {
+                parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+            }
+        }
+    }
+    if (parser->status == RUSTIC_OK) {
+        pop_scope_preserving_value(parser, &value);
+    } else {
+        pop_scope(parser);
+        value = integer_value(0);
+    }
+    parser->cursor = call_return;
+    parser->loop_depth = saved_loop_depth;
+    parser->loop_control = saved_loop_control;
+    return value;
+}
+
 static struct Value parse_index_postfix_impl(struct Parser *parser, struct Value value,
                                             int fresh_literal, int reclaim_array,
                                             size_t first_array_id) {
@@ -1140,6 +1191,94 @@ static struct Value parse_index_postfix_impl(struct Parser *parser, struct Value
 
     while (evaluating(parser)) {
         skip_spaces(parser);
+        if (*parser->cursor == '(') {
+            struct Value arguments[RUSTIC_MAX_PARAMETERS + 1];
+            size_t argument_count = 0;
+            struct Function *function;
+
+            parser->cursor++;
+            skip_spaces(parser);
+            if (*parser->cursor != ')') {
+                while (parser->status == RUSTIC_OK) {
+                    if (argument_count >= RUSTIC_MAX_PARAMETERS) {
+                        parser->status = RUSTIC_ERR_WRONG_ARGUMENT_COUNT;
+                        return integer_value(0);
+                    }
+                    {
+                        struct Value *saved_array_roots = parser->array_roots;
+                        size_t saved_array_root_count = parser->array_root_count;
+                        struct Value combined_roots[RUSTIC_MAX_ARRAY_ROOTS];
+                        size_t root_index;
+                        size_t combined_root_count = saved_array_root_count;
+                        for (root_index = 0; root_index < saved_array_root_count; root_index++) {
+                            combined_roots[root_index] = saved_array_roots[root_index];
+                        }
+                        /* Only array arguments need to survive slot compaction. */
+                        for (root_index = 0; root_index < argument_count; root_index++) {
+                            if (arguments[root_index].kind == VALUE_ARRAY) {
+                                if (combined_root_count >= RUSTIC_MAX_ARRAY_ROOTS) {
+                                    parser->status = RUSTIC_ERR_TOO_MANY_BINDINGS;
+                                    return integer_value(0);
+                                }
+                                combined_roots[combined_root_count++] = arguments[root_index];
+                            }
+                        }
+                        parser->array_roots = combined_roots;
+                        parser->array_root_count = combined_root_count;
+                        arguments[argument_count] = parse_expression(parser);
+                        for (root_index = 0; root_index < saved_array_root_count; root_index++) {
+                            saved_array_roots[root_index] = combined_roots[root_index];
+                        }
+                        combined_root_count = saved_array_root_count;
+                        for (root_index = 0; root_index < argument_count; root_index++) {
+                            if (arguments[root_index].kind == VALUE_ARRAY) {
+                                arguments[root_index] = combined_roots[combined_root_count++];
+                            }
+                        }
+                        parser->array_roots = saved_array_roots;
+                        parser->array_root_count = saved_array_root_count;
+                    }
+                    argument_count++;
+                    if (!evaluating(parser)) {
+                        return integer_value(0);
+                    }
+                    skip_spaces(parser);
+                    if (*parser->cursor != ',') {
+                        break;
+                    }
+                    parser->cursor++;
+                    skip_spaces(parser);
+                    if (*parser->cursor == ')') {
+                        break;
+                    }
+                }
+            }
+            skip_spaces(parser);
+            if (*parser->cursor != ')') {
+                parser->status = RUSTIC_ERR_EXPECTED_CLOSING_PAREN;
+                return integer_value(0);
+            }
+            parser->cursor++;
+            if (!evaluating(parser)) {
+                return integer_value(0);
+            }
+            if (value.kind != VALUE_FUNCTION) {
+                parser->status = RUSTIC_ERR_EXPECTED_FUNCTION;
+                return integer_value(0);
+            }
+            function = function_from_value(parser, value);
+            if (function == NULL) {
+                parser->status = RUSTIC_ERR_UNDEFINED_IDENTIFIER;
+                return integer_value(0);
+            }
+            value = invoke_user_function(parser, function, arguments, argument_count);
+            /* A postfix call can replace the callee with a new array result.
+             * Recompute the base identity before a following index releases it. */
+            base_array_id = value.kind == VALUE_ARRAY ? value.array_id : 0;
+            release_base = reclaim_array && value.kind == VALUE_ARRAY &&
+                           value.array_id >= first_array_id;
+            continue;
+        }
         if (*parser->cursor != '[') {
             return value;
         }
@@ -1469,16 +1608,12 @@ static struct Value parse_factor_impl(struct Parser *parser) {
     char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
     struct Value arguments[RUSTIC_MAX_PARAMETERS + 1];
     size_t argument_count;
-    size_t index;
     size_t literal_length;
     struct Value value = integer_value(0);
     struct NameLookup target;
     long integer;
 
     struct Function *function;
-    const char *call_return;
-    size_t saved_loop_depth;
-    enum LoopControl saved_loop_control;
     /* Only arrays allocated by this factor are eligible for postfix-release;
      * older values may still be live loop results. */
     size_t factor_first_array_id = parser->next_array_id;
@@ -5862,54 +5997,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
             return integer_value(0);
 
 resolve_named_call:
-            if (argument_count != function->parameter_count) {
-                parser->status = RUSTIC_ERR_WRONG_ARGUMENT_COUNT;
-                return integer_value(0);
-            }
-
-            call_return = parser->cursor;
-            parser->cursor = function->body_start;
-            saved_loop_depth = parser->loop_depth;
-            saved_loop_control = parser->loop_control;
-            parser->loop_depth = 0;
-            parser->loop_control = LOOP_CONTROL_NONE;
-            if (!push_scope(parser, function->scope)) {
-                parser->cursor = call_return;
-                parser->loop_depth = saved_loop_depth;
-                parser->loop_control = saved_loop_control;
-                return integer_value(0);
-            }
-            for (index = 0; index < argument_count; index++) {
-                add_binding(parser, function->parameters[index], arguments[index]);
-                if (parser->status != RUSTIC_OK) {
-                    pop_scope(parser);
-                    parser->cursor = call_return;
-                    parser->loop_depth = saved_loop_depth;
-                    parser->loop_control = saved_loop_control;
-                    return integer_value(0);
-                }
-            }
-            value = parse_statement_sequence(parser, '}');
-            if (parser->status != RUSTIC_OK) {
-                pop_scope(parser);
-                parser->cursor = call_return;
-                parser->loop_depth = saved_loop_depth;
-                parser->loop_control = saved_loop_control;
-                return integer_value(0);
-            }
-            skip_spaces(parser);
-            if (parser->cursor != function->body_end) {
-                parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
-                pop_scope(parser);
-                parser->cursor = call_return;
-                parser->loop_depth = saved_loop_depth;
-                parser->loop_control = saved_loop_control;
-                return integer_value(0);
-            }
-            pop_scope_preserving_value(parser, &value);
-            parser->cursor = call_return;
-            parser->loop_depth = saved_loop_depth;
-            parser->loop_control = saved_loop_control;
+            value = invoke_user_function(parser, function, arguments, argument_count);
             return parse_index_postfix_reclaim(parser, factor_first_array_id, value);
         }
         target = lookup_name(parser, name);
@@ -6278,6 +6366,27 @@ static int skip_expression_operand(struct Parser *parser);
 static int skip_index_postfix(struct Parser *parser) {
     while (parser->status == RUSTIC_OK) {
         skip_spaces(parser);
+        if (*parser->cursor == '(') {
+            parser->cursor++;
+            skip_spaces(parser);
+            while (*parser->cursor != ')') {
+                if (!skip_expression_operand(parser)) {
+                    return 0;
+                }
+                skip_spaces(parser);
+                if (*parser->cursor != ',') {
+                    break;
+                }
+                parser->cursor++;
+                skip_spaces(parser);
+            }
+            if (*parser->cursor != ')') {
+                parser->status = RUSTIC_ERR_EXPECTED_CLOSING_PAREN;
+                return 0;
+            }
+            parser->cursor++;
+            continue;
+        }
         if (*parser->cursor != '[') {
             return 1;
         }
