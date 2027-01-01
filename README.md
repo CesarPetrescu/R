@@ -14,11 +14,12 @@ cc -std=c99 -Wall -Wextra -Werror -Iruntime/include runtime/rustic.c tests/fixtu
 /tmp/rustic-expression-demo 'fn add(a, b) { a + b }; add(2, 3)'
 /tmp/rustic-expression-demo 'let offset = -2; let xs = [4, -5, 7]; xs[1] * offset'
 /tmp/rustic-expression-demo 'let n = -2; match n { -2 => 8, _ => 0 }'
+/tmp/rustic-expression-demo 'let n = 2; match n { 2 if n == 2 => 20, _ => 0 }'
 /tmp/rustic-expression-demo 'let mode=0o755; (mode & 0o700) == 0o700'
 /tmp/rustic-expression-demo 'let low = -9223372036854775808; low / 2' # on 64-bit-long hosts
 ```
 
-The first command prints `let x = 2 + 3; x * 4 => 20`; the second exercises a named function; the third prints `10` and demonstrates unary minus in bindings and array elements; the fourth matches a negative integer arm and prints `8`; the fifth prints `1` for a POSIX-style permission mask; the sixth demonstrates direct host `LONG_MIN` parsing and division on a 64-bit-long host. This is a **test host fixture**, not an installed interpreter CLI. It accepts one quoted source argument and prints a status diagnostic to stderr with exit code 2 for an invalid program. See [the driver](tests/fixtures/rustic_expression_driver.c), [the accepted language/API contract](docs/rustic-language-contract.md) and [the C API](runtime/include/rustic.h) to embed it elsewhere: `rustic_eval_expression(const char *source, long *out_value)` returns a `RusticStatus`, and `rustic_status_message(status)` describes failures. The C API returns an integer result, not a general serialized object.
+The first command prints `let x = 2 + 3; x * 4 => 20`; the second exercises a named function; the third prints `10` and demonstrates unary minus in bindings and array elements; the fourth matches a negative integer arm and prints `8`; the guarded-match example prints `20`; the permission-mask example prints `1`; the final example demonstrates direct host `LONG_MIN` parsing and division on a 64-bit-long host. This is a **test host fixture**, not an installed interpreter CLI. It accepts one quoted source argument and prints a status diagnostic to stderr with exit code 2 for an invalid program. See [the driver](tests/fixtures/rustic_expression_driver.c), [the accepted language/API contract](docs/rustic-language-contract.md) and [the C API](runtime/include/rustic.h) to embed it elsewhere: `rustic_eval_expression(const char *source, long *out_value)` returns a `RusticStatus`, and `rustic_status_message(status)` describes failures. The C API returns an integer result, not a general serialized object.
 
 ## Run with Docker
 
@@ -70,6 +71,12 @@ Comma-separated array literals reuse slots for temporary arrays once each elemen
 
 After a checked `sum(array)` result, unreferenced arrays allocated during argument evaluation can be reclaimed. With 63 live arrays, `sum([7])+sum([8])` needs only one additional slot; live bindings, enclosing arguments and older loop results stay protected. See the [strict-C99 C API cases](tests/fixtures/rustic_sum_temporary_slot_driver.c).
 
+`median(array)`, `mode(array)` and `variance_sum(array)` apply the same age-limited cleanup after returning a scalar. With 63 live arrays, `median([7])+median([8])+a62[0]` returns `77` in either evaluation order. Bindings, enclosing arguments, in-progress literals and older loop results remain protected. See the [strict-C99 scalar-statistics fixture](tests/fixtures/rustic_scalar_statistics_slot_driver.c).
+
+`nth_sorted(array, index)` and `top_sum(array, count)` now use the same age-limited cleanup after producing their scalar results. With 63 live arrays, `nth_sorted([9,1,5,3],2)+nth_sorted([8,7],0)+a62[0]` returns `74`, and `top_sum([5,1,9,3],2)+top_sum([8,7],1)+a62[0]` returns `84` in either evaluation order. Bindings, enclosing roots, in-progress literals and older loop results stay protected. See the [strict-C99 ranking-scalar fixture](tests/fixtures/rustic_ranking_scalar_slot_driver.c).
+
+`rank_of(array, value)` returns the sorted index of `value` (or `-1` when absent) and reclaims only unreferenced arrays created during its own argument evaluation. With 63 live arrays, `rank_of([9,1,5,3],5)+rank_of([8,2],8)+a62[0]` returns `65` in either evaluation order. The [strict-C99 rank-of fixture](tests/fixtures/rustic_rank_of_slot_driver.c) also covers saved-binding remapping, enclosing roots, in-progress literals, false loop rechecks, full storage, diagnostics, lazy grammar, unchanged output on failure, and fresh-call recovery.
+
 Use lowercase `true` and `false` in conditions, such as `if true && !false { 42 } else { 0 }`. They behave like the integers `1` and `0`, so they also work in function arguments, integer arrays and exact `match` patterns; for example, `match true { true => 9, false => 5 }` returns `9`. `&&` and `||` still short-circuit. Exact `true` and `false` are reserved as literals, not names, assignment targets or callees; longer identifiers such as `true2` and `false_flag` remain ordinary names. See the [35-row C-host examples](tests/fixtures/rustic_boolean_literal_contract.txt) and [language contract](docs/rustic-language-contract.md#accepted-forms).
 
 Nested calls with integer or function arguments no longer consume the temporary array-reference budget for those arguments. Arrays passed earlier in a call stay live if a later argument compacts storage. The eight-argument, expression-depth, and array limits still apply. See the [C API regression](tests/fixtures/rustic_argument_array_roots_driver.c).
@@ -80,9 +87,11 @@ Array results from blocks and named functions survive trailing semicolons and de
 
 Directly indexed array literals can reuse a temporary slot after the element is read. With 63 arrays already live, `[1][0] + [2][0]` returns `3` using the one free slot. Index evaluation still keeps its base live, and an index that needs another array can still hit the 64-slot limit. See the [strict-C99 C API cases](tests/fixtures/rustic_index_slot_reuse_driver.c).
 
+Arrays produced by calls, blocks, branches, parentheses and named functions can use the same tail-safe release after a postfix read when they were allocated by the current factor. With 63 live arrays, `push([7],8)[0] + len([9])` returns `8`. Bindings, enclosing roots and older loop results remain protected; see the [indexed-helper C API fixture](tests/fixtures/rustic_indexed_helper_slots_driver.c).
+
 `rotate(array, n)` and `rotate_right(array, n)` accept signed counts. Negative counts rotate in the opposite direction, and remainder-based normalization also handles host `LONG_MIN` without negating it. For example, `rotate([1, 2, 3, 4], -1)[0]` returns `4`, while `rotate_right([1, 2, 3, 4], -1)[0]` returns `2`; empty arrays remain empty. See the [reshape showcase](tests/fixtures/rustic_array_reshape_showcase.txt) and [strict-C99 C API driver](tests/fixtures/rustic_signed_rotation_driver.c).
 
-One `match` arm can handle several integer codes: `match 3 { 2 | 3 => 9, _ => 0 }` returns `9`. Boolean literals are integer-valued pattern atoms too: `match true { true | false => 9, _ => 0 }` returns `9`, and `match 0 { false..=true => 7, _ => 0 }` returns `7`; `true`/`false` participate in numeric duplicate detection with `1`/`0`. Closed inclusive ranges are also accepted: `match 3 { 1..=4 => 9, _ => 0 }` returns `9`, including negative and host-`long` boundary endpoints. Reversed bounds report `empty range pattern`, and overlapping literal/range or range/range patterns report `duplicate match pattern`; matching uses interval checks rather than iterating the range. Each alternative in an evaluated match is checked for syntax, host-`long` bounds where applicable, overlap and step budget, even after an earlier arm matches. `_` is still a stand-alone default; open-ended ranges, guards and arbitrary pattern expressions are not supported. See the [alternatives host cases](tests/fixtures/rustic_match_alternatives_contract.txt), [range contract](tests/fixtures/rustic_match_range_contract.txt) and [boolean-literal contract](tests/fixtures/rustic_boolean_literal_contract.txt).
+One `match` arm can handle several integer codes: `match 3 { 2 | 3 => 9, _ => 0 }` returns `9`. Boolean literals are integer-valued pattern atoms too: `match true { true | false => 9, _ => 0 }` returns `9`, and `match 0 { false..=true => 7, _ => 0 }` returns `7`; `true`/`false` participate in numeric duplicate detection with `1`/`0`. Closed inclusive ranges are also accepted: `match 3 { 1..=4 => 9, _ => 0 }` returns `9`, including negative and host-`long` boundary endpoints. Reversed bounds report `empty range pattern`, and overlapping literal/range or range/range patterns report `duplicate match pattern`; matching uses interval checks rather than iterating the range. Each alternative in an evaluated match is checked for syntax, host-`long` bounds where applicable, overlap and step budget, even after an earlier arm matches. `_` is still a stand-alone default; open-ended ranges and arbitrary pattern expressions are not supported. Guarded arms are covered by the [guard contract](tests/fixtures/rustic_match_guard_contract.txt). See the [alternatives host cases](tests/fixtures/rustic_match_alternatives_contract.txt), [range contract](tests/fixtures/rustic_match_range_contract.txt) and [boolean-literal contract](tests/fixtures/rustic_boolean_literal_contract.txt).
 
 Adjacent signed literals such as `-0xA` use one expression-factor frame whether evaluated or short-circuited. At the 64-frame boundary, `1 ||` followed by `-0xA` inside 63 pairs of parentheses returns `1`; `- 0xA` still needs a separate unary frame. Skipped literals check spelling without checking magnitude. The [strict-C99 boundary fixture](tests/fixtures/rustic_signed_literal_depth_driver.c) tests all four bases, malformed input and unchanged C API output on failure.
 
@@ -182,7 +191,7 @@ The Python `r_project` CLI reports repository/backlog state, **not** an interpre
 Checked `--json` snapshot for this revision (not a live result):
 
 ```json
-{"active_blockers": [], "completed_backlog_items": 635, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 334, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
+{"active_blockers": [], "completed_backlog_items": 638, "has_active_blockers": false, "next_backlog_item": null, "open_backlog_items": 0, "priority_backlog_groups": {"P0": {"completed": 4, "next_item": null, "open": 0}, "P1": {"completed": 337, "next_item": null, "open": 0}, "P2": {"completed": 297, "next_item": null, "open": 0}}, "project_name": "R"}
 ```
 
 The `--fail-on-blockers` flag still emits the requested report, then exits with status `2` when `status/stuck.md` contains active blockers. This lets cron jobs and CI gates fail fast while preserving machine-readable diagnostics on stdout.
@@ -194,7 +203,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 
 | Metric | Value |
 | --- | ---: |
-| Completed backlog items | 635 |
+| Completed backlog items | 638 |
 | Open backlog items | 0 |
 | Active blockers | 0 |
 
@@ -203,7 +212,7 @@ Checked `--markdown` snapshot for the same revision (suitable for PR comments or
 | Priority | Completed | Open | Next item |
 | --- | ---: | ---: | --- |
 | P0 | 4 | 0 | None |
-| P1 | 334 | 0 | None |
+| P1 | 337 | 0 | None |
 | P2 | 297 | 0 | None |
 
 ## Next backlog item
