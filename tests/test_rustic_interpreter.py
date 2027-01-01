@@ -856,6 +856,46 @@ def test_c_hosted_rustic_interpreter_selects_match_arm_by_alternative(tmp_path):
     assert result.stdout == f"{source} => 9\n"
 
 
+def test_c_hosted_rustic_interpreter_match_arm_guard(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = "match 2 { 2 if 1 => 7, _ => 9 }"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 7\n"
+
+
+def test_c_hosted_rustic_interpreter_match_guard_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_match_guard_contract.txt"
+    for row in fixture.read_text().splitlines():
+        if not row or row.startswith("#"):
+            continue
+        source, expected = row.rsplit(" => ", 1)
+        result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+        if expected.startswith("error:"):
+            assert result.returncode == 2, (source, result)
+            assert result.stdout == ""
+            assert result.stderr == f"{expected[6:]}: {source}\n"
+        else:
+            assert result.returncode == 0, (source, result)
+            assert result.stdout == f"{source} => {expected}\n"
+
+
+def test_c_hosted_rustic_interpreter_match_guard_c_api(tmp_path):
+    binary = tmp_path / "rustic-match-guard-api"
+    build = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"),
+         str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_match_guard_driver.c"),
+         "-o", str(binary)],
+        text=True, capture_output=True, cwd=ROOT,
+    )
+    assert build.returncode == 0, build.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "C API match guards: ok\n"
+
+
 def test_c_hosted_rustic_interpreter_match_alternatives_contract(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     fixture = ROOT / "tests" / "fixtures" / "rustic_match_alternatives_contract.txt"
@@ -2170,6 +2210,19 @@ def test_c_hosted_rustic_interpreter_bounds_whitespace_after_nested_break(tmp_pa
     assert result.stderr == f"step limit exceeded: {source}\n"
 
 
+def test_c_hosted_rustic_interpreter_bounds_nested_guard_suffix_after_break(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    source = (
+        "while 1 { match 1 { 1 if if { break; } { 9 } else { "
+        + " " * 1024
+        + "0 } => 7, _ => 9 }; 3 }; 7"
+    )
+    result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 2, result
+    assert result.stdout == ""
+    assert result.stderr == f"step limit exceeded: {source}\n"
+
+
 def test_c_hosted_rustic_interpreter_balances_skipped_match_arm_braces_after_loop_exit(tmp_path):
     binary = compile_rustic_driver(tmp_path)
     cases = {
@@ -2409,6 +2462,7 @@ def test_c_hosted_rustic_interpreter_runs_match_showcase_fixture(tmp_path):
         ("let n = 2; match n { 1 => 10, 2 => 20, _ => 99 }", 20),
         ("let n = 3; match n { 1 => missing, 2 => 20, _ => n + 4 }", 7),
         ("let n = 4; match n % 3 { 0 => 30, 1 => 40, _ => 50 }", 40),
+        ("let n = 2; match n { 1 => 10, 2 if n == 2 => 20, _ => 99 }", 20),
         (
             "let n = 0; while n < 5 { n = n + 1; match n { 3 => { continue; }, _ => 0 }; if n == 5 { break; } else { 0 } }; n",
             5,
@@ -2487,6 +2541,19 @@ def test_c_hosted_rustic_interpreter_reuses_indexed_literal_slots(tmp_path):
         ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
          str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
          str(ROOT / "tests" / "fixtures" / "rustic_index_slot_reuse_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+
+
+def test_c_hosted_rustic_interpreter_reuses_indexed_helper_slots(tmp_path):
+    binary = tmp_path / "rustic-indexed-helper-slots-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_indexed_helper_slots_driver.c"),
          "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
     )
     assert compiled.returncode == 0, compiled.stderr
