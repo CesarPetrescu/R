@@ -97,7 +97,7 @@ int main(void) {
         return 12;
     }
     if (!check(63, "fn double(x){x*2}; weighted_score([7],8)",
-               RUSTIC_ERR_UNDEFINED_IDENTIFIER, 0)) {
+               RUSTIC_ERR_EXPECTED_FUNCTION, 0)) {
         return 13;
     }
     if (!check(63, "fn bad(x){[x]}; weighted_score([7],bad)",
