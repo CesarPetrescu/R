@@ -18,3 +18,5 @@ match 1 { 1 => 0b1111 & ~0b0010, _ => 0 } => 13
 ~[1] => error:expected integer
 ~unknown => error:undefined identifier
 ~(1 / 0) => error:division by zero
+1 ~2 => error:expected semicolon
+while 0 { 1 } ~2 => error:expected semicolon

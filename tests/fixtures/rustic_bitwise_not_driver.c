@@ -21,6 +21,9 @@ int main(void) {
     if (!check("~(1 / 0)", RUSTIC_ERR_DIVISION_BY_ZERO, 12345)) return 4;
     if (!check("1 || ~[1]", RUSTIC_OK, 1)) return 5;
     if (!check("0b1111 & ~(0b0010 | 0b0100)", RUSTIC_OK, 9)) return 6;
-    if (strcmp(rustic_status_message(RUSTIC_ERR_EXPECTED_INTEGER), "expected integer") != 0) return 7;
+    if (!check("1 ~2", RUSTIC_ERR_EXPECTED_SEMICOLON, 12345)) return 7;
+    if (!check("while 0 { 1 } ~2", RUSTIC_ERR_EXPECTED_SEMICOLON, 12345)) return 8;
+    if (strcmp(rustic_status_message(RUSTIC_ERR_EXPECTED_INTEGER), "expected integer") != 0) return 9;
+    if (!check("~0", RUSTIC_OK, -1)) return 10;
     return 0;
 }

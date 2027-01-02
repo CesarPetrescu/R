@@ -9,7 +9,7 @@ match -{OVER_LIMIT} { -{OVER_LIMIT} => 9, _ => 0 } => 9
 1 || {OVER_LIMIT} => 1
 0 && -{BELOW_MIN} => 0
 if 0 { {OVER_LIMIT} } else { 7 } => 7
-if 0 { 1 + * } else { 7 } => 7
+if 0 { 1 + * } else { 7 } => error:expected integer
 if 1 { 1 + * } else { 7 } => error:expected integer
 {OVER_LIMIT} => error:integer overflow
 let x = {OVER_LIMIT}; x => error:integer overflow
