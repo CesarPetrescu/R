@@ -1128,6 +1128,94 @@ static struct Value parse_while_statement(struct Parser *parser) {
     return value;
 }
 
+static struct Value parse_for_statement(struct Parser *parser) {
+    char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
+    struct Value iterable;
+    struct ArrayValue *array;
+    long elements[RUSTIC_MAX_ARRAY_ELEMENTS];
+    size_t element_count;
+    size_t element_index;
+    size_t first_iterable_array_id;
+    const char *body_start;
+    struct Value value = integer_value(0);
+
+    parser->cursor += 3;
+    if (!parse_declaration_name(parser, name, sizeof(name))) {
+        return integer_value(0);
+    }
+    skip_spaces(parser);
+    if (!cursor_starts_keyword(parser, "in")) {
+        parser->status = RUSTIC_ERR_EXPECTED_IDENTIFIER;
+        return integer_value(0);
+    }
+    parser->cursor += 2;
+
+    first_iterable_array_id = parser->next_array_id;
+    iterable = parse_expression(parser);
+    if (parser->status != RUSTIC_OK || !evaluating(parser)) {
+        return integer_value(0);
+    }
+    array = array_from_value(parser, iterable);
+    if (array == NULL) {
+        parser->status = RUSTIC_ERR_EXPECTED_ARRAY;
+        return integer_value(0);
+    }
+    element_count = array->element_count;
+    for (element_index = 0; element_index < element_count; element_index++) {
+        elements[element_index] = array->elements[element_index];
+    }
+    if (parser->next_array_id != first_iterable_array_id) {
+        /* The iterable is snapshot into host storage; only its newly created
+         * temporary arrays are eligible for reclamation. */
+        compact_unreferenced_arrays_since(parser, NULL, first_iterable_array_id);
+    }
+
+    if (element_count == 0) {
+        if (!skip_statement_block(parser)) {
+            return integer_value(0);
+        }
+        return integer_value(0);
+    }
+
+    body_start = parser->cursor;
+    for (element_index = 0; element_index < element_count; element_index++) {
+        const struct StatementResultRoot root = { &value, parser->statement_result_roots };
+        const struct StatementResultRoot *saved_roots = parser->statement_result_roots;
+
+        parser->cursor = body_start;
+        if (!push_scope(parser, parser->current_scope)) {
+            return integer_value(0);
+        }
+        add_binding(parser, name, integer_value(elements[element_index]));
+        if (parser->status != RUSTIC_OK) {
+            pop_scope(parser);
+            return integer_value(0);
+        }
+        if (value.kind == VALUE_ARRAY) {
+            parser->statement_result_roots = &root;
+        }
+        parser->loop_depth++;
+        value = parse_block_expression(parser, 1);
+        parser->loop_depth--;
+        parser->statement_result_roots = saved_roots;
+        if (parser->status != RUSTIC_OK) {
+            pop_scope(parser);
+            return integer_value(0);
+        }
+        pop_scope_preserving_value(parser, &value);
+        value.completed_before_transfer = 0;
+        if (parser->loop_control == LOOP_CONTROL_BREAK) {
+            parser->loop_control = LOOP_CONTROL_NONE;
+            return value;
+        }
+        if (parser->loop_control == LOOP_CONTROL_CONTINUE) {
+            parser->loop_control = LOOP_CONTROL_NONE;
+        }
+    }
+
+    return value;
+}
+
 static struct Value parse_index_postfix_impl(struct Parser *parser, struct Value value,
                                             int fresh_literal, int reclaim_array,
                                             size_t first_array_id) {
@@ -6843,6 +6931,33 @@ static int skip_statement_block_impl(struct Parser *parser) {
             saw_statement = 1;
             continue;
         }
+        if (cursor_starts_keyword(parser, "for")) {
+            char name[RUSTIC_MAX_IDENTIFIER_LENGTH + 1];
+            parser->cursor += 3;
+            if (!parse_declaration_name(parser, name, sizeof(name))) {
+                return 0;
+            }
+            skip_spaces(parser);
+            if (!cursor_starts_keyword(parser, "in")) {
+                parser->status = RUSTIC_ERR_EXPECTED_IDENTIFIER;
+                return 0;
+            }
+            parser->cursor += 2;
+            if (!skip_expression_operand(parser) || !skip_statement_block(parser)) {
+                return 0;
+            }
+            saw_statement = 1;
+            skip_spaces(parser);
+            if (*parser->cursor == ';') {
+                parser->cursor++;
+                continue;
+            }
+            if (*parser->cursor == '}') {
+                continue;
+            }
+            parser->status = RUSTIC_ERR_EXPECTED_CLOSING_BRACE;
+            return 0;
+        }
         if (cursor_starts_keyword(parser, "while")) {
             parser->cursor += 5;
             if (!skip_expression_operand(parser) || !skip_statement_block(parser)) {
@@ -7452,8 +7567,12 @@ static struct Value parse_statement_sequence(struct Parser *parser, char termina
         if (value.kind == VALUE_ARRAY) {
             compact_unreferenced_arrays(parser, NULL);
         }
-        if (cursor_starts_keyword(parser, "while")) {
-            statement_value = parse_while_statement(parser);
+        if (cursor_starts_keyword(parser, "while") || cursor_starts_keyword(parser, "for")) {
+            if (cursor_starts_keyword(parser, "for")) {
+                statement_value = parse_for_statement(parser);
+            } else {
+                statement_value = parse_while_statement(parser);
+            }
             if (parser->status != RUSTIC_OK) {
                 return integer_value(0);
             }

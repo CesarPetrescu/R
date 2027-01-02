@@ -15468,3 +15468,56 @@ def test_c_hosted_rustic_interpreter_rejects_empty_program(tmp_path):
     assert result.returncode == 2
     assert result.stdout == ""
     assert "expected integer" in result.stderr
+
+
+def test_c_hosted_rustic_interpreter_for_in_contract(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    fixture = ROOT / "tests" / "fixtures" / "rustic_for_in_contract.txt"
+    for row in fixture.read_text().splitlines():
+        if not row or row.startswith("#"):
+            continue
+        source, expected = row.rsplit(" => ", 1)
+        result = subprocess.run([str(binary), source], text=True, capture_output=True, timeout=2)
+        if expected.startswith("error:"):
+            assert (result.returncode, result.stdout, result.stderr) == (
+                2, "", f"{expected.removeprefix('error:')}: {source}\n"
+            ), source
+        else:
+            assert (result.returncode, result.stdout, result.stderr) == (
+                0, f"{source} => {expected}\n", ""
+            ), source
+
+
+def test_c_hosted_rustic_interpreter_for_in_reuses_iterable_temporary_slot(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    bindings = "".join(f"let xs{index} = []; " for index in range(63))
+    source = bindings + "for x in [7] { len([x]) }; 7"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{source} => 7\n"
+    assert result.stderr == ""
+
+
+def test_c_hosted_rustic_interpreter_for_in_rejects_genuine_slot_exhaustion(tmp_path):
+    binary = compile_rustic_driver(tmp_path)
+    bindings = "let xs0 = [0]; " + "".join(f"let xs{index} = []; " for index in range(1, 64))
+    source = bindings + "for x in xs0 { [x] }; 7"
+    result = subprocess.run([str(binary), source], text=True, capture_output=True)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr == f"too many bindings: {source}\n"
+
+
+def test_c_hosted_rustic_interpreter_for_in_c_api_contract(tmp_path):
+    binary = tmp_path / "rustic-for-in-api"
+    compiled = subprocess.run(
+        ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
+         str(ROOT / "runtime" / "include"), str(ROOT / "runtime" / "rustic.c"),
+         str(ROOT / "tests" / "fixtures" / "rustic_for_in_driver.c"),
+         "-o", str(binary)], text=True, capture_output=True, cwd=ROOT,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=2)
+    assert result.returncode == 0, (result.stdout, result.stderr, result.returncode)
+    assert result.stdout == "for-in C API contract: ok\n"
+    assert result.stderr == ""
