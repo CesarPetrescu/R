@@ -1,0 +1,19 @@
+for x in [1, 2, 3] { x } => 3
+let total = 0; for x in [1, 2, 3] { total = total + x; }; total => 6
+let x = 99; for x in [1, 2] { x }; x => 99
+let total = 0; for x in [1, 2, 3] { if x == 2 { continue; } else { 0 }; total = total + x; }; total => 4
+let calls = 0; for x in { calls = calls + 1; [2, 3] } { x }; calls => 1
+let calls = 0; for x in [] { calls = calls + 1; }; calls => 0
+let calls = 0; while false { for x in [1] { calls = calls + 1; } }; calls => 0
+for x in 3 { x } => error:expected array
+for x [1] { x } => error:expected identifier
+let total = 0; for x in [1, 2] { for y in [10, 20] { total = total + x * y; }; }; total => 90
+let xs=[1,2]; for x in xs { xs=push(xs,x); }; len(xs) => 4
+let total = 0; for x in [1, 2, 3] { if x == 2 { break; } else { 0 }; total = total + x; }; total => 1
+len({ for x in [1, 2] { [x] } }) => 1
+for x in [] { 1 2 } => error:expected closing brace
+for x in [1] { x } 2 => error:expected semicolon
+for x in [1] { let y = ; } => error:expected integer
+for x in [1;16] { for y in [2;16] { y }; } => 2
+for x in [1;16] { for y in [2;16] { for z in [3;16] { z }; }; } => error:step limit exceeded
+fn f(){ break; }; for x in [1] { f(); }; 7 => error:loop control outside loop
