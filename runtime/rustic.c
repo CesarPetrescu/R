@@ -198,7 +198,7 @@ static int is_identifier_continue(char character) {
 static int starts_adjacent_statement(const char *cursor) {
     return isdigit((unsigned char)*cursor) || is_identifier_start(*cursor) ||
            *cursor == '(' || *cursor == '{' || *cursor == '!' ||
-           *cursor == '-' || *cursor == '[';
+           *cursor == '-' || *cursor == '~' || *cursor == '[';
 }
 
 static int parse_identifier(struct Parser *parser, char *out_name, size_t out_size) {
@@ -1490,7 +1490,7 @@ static struct Value parse_factor_impl(struct Parser *parser) {
         }
         return parse_index_postfix_reclaim(parser, factor_first_array_id, integer_value(integer));
     }
-    if (*parser->cursor == '!' || *parser->cursor == '-') {
+    if (*parser->cursor == '!' || *parser->cursor == '-' || *parser->cursor == '~') {
         char operator = *parser->cursor++;
         value = parse_factor(parser);
         if (!evaluating(parser) || !value_as_integer(parser, value, &integer)) {
@@ -1498,6 +1498,9 @@ static struct Value parse_factor_impl(struct Parser *parser) {
         }
         if (operator == '!') {
             return integer_value(integer == 0 ? 1 : 0);
+        }
+        if (operator == '~') {
+            return integer_value(~integer);
         }
         if (integer == LONG_MIN) {
             parser->status = RUSTIC_ERR_INTEGER_OVERFLOW;
@@ -6445,7 +6448,7 @@ static int skip_factor_expression_impl(struct Parser *parser) {
         parser->cursor = cursor;
         return skip_index_postfix(parser);
     }
-    if (*parser->cursor == '!' || *parser->cursor == '-') {
+    if (*parser->cursor == '!' || *parser->cursor == '-' || *parser->cursor == '~') {
         parser->cursor++;
         return skip_factor_expression(parser);
     }
